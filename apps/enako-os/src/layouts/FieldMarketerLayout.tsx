@@ -30,6 +30,7 @@ const marketerPaths = [
   '/app/marketer/territory',
   '/app/marketer/performance',
   '/app/marketer/daily-report',
+  '/app/documents',
   '/app/reports'
 ];
 
@@ -39,7 +40,8 @@ const navigationItems = [
   { path: '/app/marketer/territory', label: 'My territory', icon: MapPinned },
   { path: '/app/marketer/performance', label: 'My performance', icon: BarChart3 },
   { path: '/app/marketer/daily-report', label: 'Daily report', icon: Target },
-  { path: '/app/reports', label: 'Reports • Submit & Track', icon: ClipboardList }
+  { path: '/app/reports', label: 'Reports • Submit & Track', icon: ClipboardList },
+  { path: '/app/documents', label: 'Document Library', icon: ClipboardList }
 ];
 
 export default function FieldMarketerLayout() {

@@ -33,6 +33,9 @@ model Department {
 }
 
 model User {
+  engineeringRecords EngineeringRecord[]
+  workspaceDocuments WorkspaceDocument[]
+  workspaceDocumentShares WorkspaceDocumentShare[]
   vaultAccess VaultAccess[]
   id                   String                @id @default(cuid())
   email                String                @unique
@@ -99,6 +102,55 @@ model User {
 
   supportTickets SupportTicket[]
 
+}
+
+model EngineeringRecord {
+  id        String   @id @default(cuid())
+  section   String
+  title     String
+  details   String
+  status    String
+  priority  Int      @default(2)
+  ownerId   String?
+  owner     User?    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  targetDate DateTime? @db.Date
+  url       String?
+  logsUrl   String?
+  healthUrl String?
+  provider  String?
+  reference String?
+  updatedAt DateTime @updatedAt
+
+  @@index([section, updatedAt, id])
+  @@index([section, priority, updatedAt(sort: Desc), id(sort: Desc)])
+  @@map("engineering_records")
+}
+
+model WorkspaceDocument {
+  id           String   @id @default(cuid())
+  ownerId      String
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title        String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  data         Bytes
+  updatedAt    DateTime @updatedAt
+  shares       WorkspaceDocumentShare[]
+
+  @@index([ownerId, updatedAt, id])
+  @@map("workspace_documents")
+}
+
+model WorkspaceDocumentShare {
+  documentId  String
+  recipientId String
+  document    WorkspaceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  recipient   User @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@id([documentId, recipientId])
+  @@index([recipientId, documentId])
+  @@map("workspace_document_shares")
 }
 
 model UserPreference {

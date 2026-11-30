@@ -15,6 +15,8 @@ import { WorkspaceErrorBoundary } from './src/components/WorkspaceErrorBoundary'
 import { AuthProvider } from './src/lib/auth';
 import Dashboard from './src/pages/Dashboard';
 import DashboardLayout from './src/layouts/DashboardLayout';
+import DocumentLibrary from './src/pages/DocumentLibrary';
+import EngineeringWorkspace from './src/pages/EngineeringWorkspace';
 
 const data = emptyFinanceDashboard();
 data.banking = [{ name: 'Company bank', bank: 'Bank', accountNo: '123', balance: '1500', currency: 'XAF' }, { name: 'USD bank', balance: '50', currency: 'USD' }];
@@ -47,6 +49,23 @@ for (const department of ['Finance', { name: 'Finance' }, null]) {
   assert.ok(!html.includes('Human Resource'));
 }
 console.log('PASS: accountant login profiles route through the actual dashboard and sidebar for current and older sessions.');
+
+const cto = { id: 'cto', email: 'cto@example.test', fullName: 'CTO', role: 'CTO', department: 'Engineering' };
+Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => key === 'enako_user' ? JSON.stringify(cto) : null } });
+const ctoHtml = renderToString(<AuthProvider><MemoryRouter initialEntries={['/app/dashboard']}>
+  <Routes><Route path="/app" element={<DashboardLayout />}><Route path="dashboard" element={<Dashboard />} /></Route></Routes>
+</MemoryRouter></AuthProvider>);
+for (const label of ['Finance', 'Operations', 'Messages', 'Websites', 'Engineering', 'Docs', 'Security']) {
+  assert.ok(ctoHtml.includes('title="' + label + '"'), 'CTO sidebar missing ' + label);
+}
+assert.ok(ctoHtml.includes('Passwords and Keys'));
+assert.ok(!ctoHtml.includes('title="Human Resources"'));
+const engineeringHtml = renderToString(<EngineeringWorkspace section="systems" />);
+assert.ok(engineeringHtml.includes('Systems &amp; Deployments'));
+assert.ok(engineeringHtml.includes('Add system'));
+const libraryHtml = renderToString(<AuthProvider><MemoryRouter><DocumentLibrary /></MemoryRouter></AuthProvider>);
+assert.ok(libraryHtml.includes('Write a document'));
+assert.ok(libraryHtml.includes('Upload a file'));
 
 const boundary = new WorkspaceErrorBoundary({ children: <p>Dashboard content</p> });
 assert.equal(renderToString(boundary.render()), '<p>Dashboard content</p>');

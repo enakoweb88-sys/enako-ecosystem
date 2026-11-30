@@ -15,6 +15,12 @@ test('accountant and bookkeeper titles resolve their workspace even without a de
 test('CEO and manager navigation remains available, including when their title mentions accounting', () => {
   for (const role of ['CEO', 'MANAGER']) for (const category of ['team', 'websites', 'security']) assert.equal(canAccessSidebarCategory({ ...accountant, role }, category), true);
 });
+test('Human Resources is visible only to the CEO and Manager', () => {
+  for (const role of ['CTO', 'EMPLOYEE', 'OUTREACH_MANAGER', 'ADMIN', 'FINANCE']) {
+    assert.equal(canAccessSidebarCategory({ role }, 'team'), false);
+  }
+  assert.equal(canAccessSidebarCategory(null, 'team'), false);
+});
 test('engineer HR restriction and other finance job titles are preserved', () => {
   assert.equal(canAccessSidebarCategory({ role: 'EMPLOYEE', department: 'Engineering' }, 'team'), false);
   assert.equal(canAccessSidebarCategory({ role: 'EMPLOYEE', title: 'Financial Analyst', department: 'Finance' }, 'websites'), true);

@@ -10,7 +10,7 @@ import {
   Mail, HelpCircle, Settings, LogOut, Search, Menu,
   ChevronLeft, ChevronRight, ChevronDown, Plus, X, Home,
   SlidersHorizontal, CheckSquare, Eye, Loader2, UserCheck, Clock,
-  Lock, Layers, HeartHandshake, Coins, Code2, History, Activity
+  Lock, Layers, HeartHandshake, Coins, Code2, History, Activity, Server, Plug, TriangleAlert
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useAuth } from '../lib/auth';
@@ -89,8 +89,8 @@ function EnterpriseDashboardLayout() {
   const userDept = (user?.department || user?.department || '').toString().toLowerCase();
 
   const getEffectiveRole = () => {
-    if (userRole === 'ceo') return 'ceo';
-    if (userRole === 'cto') return 'cto';
+    // The API grants both executive roles the same OS permissions.
+    if (userRole === 'ceo' || userRole === 'cto') return 'ceo';
     if (userRole === 'manager') return 'manager';
     if (userRole === 'outreach_manager' || userDept.includes('outreach')) return 'outreach_manager';
     if (userRole === 'digital' || userDept.includes('digital') || userDept.includes('marketing')) return 'digital';
@@ -114,6 +114,8 @@ function EnterpriseDashboardLayout() {
 
   // Route to Rail Category Resolver
   const getCategoryForPath = (path: string): string => {
+    if (path.startsWith('/app/engineering/')) return 'engineering';
+    if (path === '/app/documents') return 'docs';
     if (path.startsWith('/app/dashboard') || path.startsWith('/app/passwords-and-keys') || path.startsWith('/app/reports') || path.startsWith('/app/metrics')) {
       return 'dashboard';
     }
@@ -507,6 +509,26 @@ function EnterpriseDashboardLayout() {
       views: []
     },
     {
+      id: 'engineering',
+      label: 'Engineering',
+      icon: Code2,
+      landingPath: '/app/engineering/systems',
+      actionButton: { label: 'Systems & Deployments', path: '/app/engineering/systems' },
+      roles: ['ceo'],
+      sections: [
+        {
+          title: 'ENGINEERING',
+          items: [
+            { label: 'Systems & Deployments', path: '/app/engineering/systems', icon: Server, roles: ['ceo'] },
+            { label: 'Incidents', path: '/app/engineering/incidents', icon: TriangleAlert, roles: ['ceo'] },
+            { label: 'Engineering Roadmap', path: '/app/engineering/roadmap', icon: Target, roles: ['ceo'] },
+            { label: 'Integrations', path: '/app/engineering/integrations', icon: Plug, roles: ['ceo'] },
+          ],
+        },
+      ],
+      views: [],
+    },
+    {
       id: 'docs',
       label: 'Docs',
       icon: BookOpen,
@@ -517,6 +539,7 @@ function EnterpriseDashboardLayout() {
         {
           title: 'RESOURCES & SYSTEM',
           items: [
+            { label: 'Document Library', path: '/app/documents', icon: FileText, roles: ['ceo', 'manager', 'finance', 'bd', 'digital', 'support', 'admin', 'employee', 'outreach_manager'] },
             { label: 'Help & Support', path: '/app/help', icon: HelpCircle, roles: ['ceo', 'manager', 'finance', 'bd', 'digital', 'support', 'admin', 'employee', 'outreach_manager'] },
             { label: 'Settings', path: '/app/settings', icon: Settings, roles: ['ceo', 'manager', 'finance', 'bd', 'digital', 'support', 'admin', 'employee', 'outreach_manager'] },
           ]
@@ -550,7 +573,7 @@ function EnterpriseDashboardLayout() {
         { label: 'Active Device Sessions', subtitle: 'Hardware bindings & active sessions', path: '/app/security#sessions' },
       ]
     }
-  ], [announcement, unreadCount, location.pathname]);
+  ], [announcement, unreadCount, location.pathname, userRole, userDept]);
 
   // Filter rail categories by user role
   const accessibleCategories = useMemo(() => {
