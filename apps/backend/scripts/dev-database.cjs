@@ -63,7 +63,11 @@ async function startDevDatabase() {
         const checksum = createHash('sha256').update(sql).digest('hex');
         const applied = await admin.query('SELECT checksum FROM local_setup.migrations WHERE name = $1', [folder]);
         if (applied.rows.length) {
-          if (applied.rows[0].checksum !== checksum) throw new Error('An applied local migration changed: ' + folder);
+          // Git can change Windows checkout line endings without changing the migration.
+          const lf = sql.replace(/\r\n/g, '\n');
+          const equivalent = [checksum, ...[lf, lf.replace(/\n/g, '\r\n')]
+            .map(text => createHash('sha256').update(text).digest('hex'))];
+          if (!equivalent.includes(applied.rows[0].checksum)) throw new Error('An applied local migration changed: ' + folder);
           continue;
         }
         await admin.query('BEGIN');
@@ -75,7 +79,9 @@ async function startDevDatabase() {
     const bcrypt = require('bcryptjs');
     const db = new PrismaClient({ datasources: { db: { url: adminUrl } } });
     try {
-      for (const name of ['CEO', 'CTO', 'MANAGER', 'EMPLOYEE', 'OUTREACH_MANAGER']) await db.role.upsert({ where: { name }, create: { name }, update: {} });
+      // Seed the roles supported by the migrations applied to this local database.
+      const roles = await db.$queryRaw`SELECT unnest(enum_range(NULL::"RoleName"))::text AS name`;
+      for (const { name } of roles) await db.role.upsert({ where: { name }, create: { name }, update: {} });
       const role = await db.role.findUniqueOrThrow({ where: { name: 'EMPLOYEE' } });
       const department = await db.department.upsert({ where: { name: 'Engineering' }, create: { name: 'Engineering' }, update: {} });
       await db.user.upsert({ where: { id: 'local-developer' }, update: {}, create: { id: 'local-developer', email: 'developer@enako.local', fullName: 'Local Developer', title: 'Software Developer', roleId: role.id, departmentId: department.id, passwordHash: await bcrypt.hash(state.password, 12) } });

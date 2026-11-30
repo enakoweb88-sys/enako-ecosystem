@@ -26,6 +26,7 @@ COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --chown=node:node package.json start.sh ./
 COPY --chown=node:node config/ ./config/
+COPY --chown=node:node scripts/security/runtime-database.cjs ./scripts/security/runtime-database.cjs
 USER node
 EXPOSE 5000
 ENTRYPOINT ["/sbin/tini", "-g", "--"]

@@ -51,7 +51,7 @@ import { HealthModule } from './modules/health/health.module';
   providers: [{ provide: APP_GUARD, useClass: HttpRateLimitGuard }, { provide: APP_GUARD, useClass: GatewayAccessGuard }],
   imports: [
     SentryModule.forRoot(),
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: process.env.NODE_ENV === 'test' }),
     PermissionsModule,
     ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({ imports: [PrismaModule], inject: [PostgresThrottlerStorage], useFactory: (storage: PostgresThrottlerStorage) => ({ throttlers: [{ ttl: 60000, limit: 120 }], storage }) }),

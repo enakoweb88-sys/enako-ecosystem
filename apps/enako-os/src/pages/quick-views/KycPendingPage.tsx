@@ -4,15 +4,7 @@ import { Link } from 'react-router-dom';
 import { cn } from '../../lib/utils';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
-import { API_BASE_URL } from '../../lib/api/core';
 import { toast } from 'sonner';
-
-const getFileUrl = (url: string) => {
-  if (!url) return '';
-  if (url.startsWith('http') || url.startsWith('blob:')) return url;
-  const baseUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
-  return `${baseUrl}${url.startsWith('/') ? url : '/' + url}`;
-};
 
 const isImageUrl = (doc: any) => {
   if (doc?.mimeType && doc.mimeType.startsWith('image/')) return true;
@@ -26,7 +18,6 @@ const isPdfUrl = (doc: any) => {
   return /\.pdf$/.test(url);
 };
 
-const handleDownload = downloadPrivateKyc;
 
 export default function KycPendingPage() {
   const { user } = useAuth();
@@ -38,7 +29,7 @@ export default function KycPendingPage() {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<any>(null);
   const [activeDocument, setActiveDocument] = useState<any>(null);
-  const { url: previewUrl, error: documentError } = usePrivateKycDocument(activeDocument);
+  const { url: previewUrl, error: documentError } = usePrivateKycDocument(activeDocument, selected?.id);
   const [reviewForm, setReviewForm] = useState({ status: '', rejectionReason: '' });
   const [submitting, setSubmitting] = useState(false);
 
@@ -500,7 +491,7 @@ export default function KycPendingPage() {
               {activeDocument && (
                 <button
                   type="button"
-                  onClick={() => handleDownload(activeDocument)}
+                  onClick={() => downloadPrivateKyc(activeDocument, selected?.id)}
                   className="self-start sm:self-auto px-3.5 py-1.5 bg-white border border-slate-200/90 hover:bg-slate-50 rounded-lg text-slate-800 text-xs font-bold uppercase tracking-wider transition-colors shadow-2xs"
                 >
                   Download Original File
@@ -590,7 +581,7 @@ export default function KycPendingPage() {
                             </p>
                             <button
                               type="button"
-                              onClick={() => handleDownload(activeDocument)}
+                              onClick={() => downloadPrivateKyc(activeDocument, selected?.id)}
                               className="px-3.5 py-1.5 bg-[#001f5b] text-white text-xs font-bold uppercase tracking-wider rounded-lg"
                             >
                               Download File
@@ -613,7 +604,7 @@ export default function KycPendingPage() {
                           </p>
                           <button
                             type="button"
-                            onClick={() => handleDownload(activeDocument)}
+                            onClick={() => downloadPrivateKyc(activeDocument, selected?.id)}
                             className="px-4 py-2 bg-[#001f5b] text-white text-xs font-bold uppercase tracking-wider rounded-lg"
                           >
                             Download Document

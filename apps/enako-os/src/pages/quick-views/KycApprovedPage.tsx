@@ -1,15 +1,8 @@
+import { KycDocumentActions } from '../../lib/kyc-document-actions';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '../../lib/utils';
 import { api } from '../../lib/api';
-import { API_BASE_URL } from '../../lib/api/core';
-
-const getFileUrl = (url: string) => {
-  if (!url) return '';
-  if (url.startsWith('http') || url.startsWith('blob:')) return url;
-  const baseUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
-  return `${baseUrl}${url.startsWith('/') ? url : '/' + url}`;
-};
 
 export default function KycApprovedPage() {
   const [approvedList, setApprovedList] = useState<any[]>([]);
@@ -268,16 +261,7 @@ export default function KycApprovedPage() {
                           <p className="text-xs font-bold text-slate-900">{doc.documentType || `Document ${i + 1}`}</p>
                           <p className="text-[10px] text-slate-500 font-mono mt-0.5">{doc.fileName || 'file'}</p>
                         </div>
-                        {doc.fileUrl && (
-                          <a
-                            href={getFileUrl(doc.fileUrl)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-2.5 py-1 bg-white border border-slate-200 rounded text-xs font-bold text-slate-800 hover:bg-slate-100 uppercase tracking-wider"
-                          >
-                            Open
-                          </a>
-                        )}
+                        {doc.fileUrl && <KycDocumentActions document={doc} submissionId={selectedRecord.id} />}
                       </div>
                     ))}
                   </div>

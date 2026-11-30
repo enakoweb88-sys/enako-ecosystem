@@ -17,7 +17,7 @@ Set these **backend-only** environment variables before enabling live access:
 
 Existing Resend or SMTP configuration delivers messages. The vault fails closed
 when owner email or encryption key is absent, and never uses a development code.
-Run the repository's normal `prisma migrate deploy` workflow for the new migration,
+Run the guarded `npm run prisma:deploy` workflow from a built checkout in the separate release environment for the new migration,
 then deploy the backend, ENAKOOS frontend, and its Access proxy together. The proxy
 must forward `X-Vault-Token`. No production migration or deployment is performed
 by the local source update.

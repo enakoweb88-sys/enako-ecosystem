@@ -5,14 +5,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { API_BASE_URL } from '../lib/api/core';
-
-const getFileUrl = (url: string) => {
-  if (!url) return '';
-  if (url.startsWith('http') || url.startsWith('blob:')) return url;
-  const baseUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
-  return `${baseUrl}${url.startsWith('/') ? url : '/' + url}`;
-};
 
 const isImageUrl = (doc: any) => {
   if (doc.mimeType && doc.mimeType.startsWith('image/')) return true;
@@ -26,7 +18,6 @@ const isPdfUrl = (doc: any) => {
   return /\.pdf$/.test(url);
 };
 
-const handleDownload = downloadPrivateKyc;
 
 export default function KYC() {
   const { user } = useAuth();
@@ -39,7 +30,7 @@ export default function KYC() {
   const [statusFilter, setStatusFilter] = useState('');
   const [selected, setSelected] = useState<any>(null);
   const [activeDocument, setActiveDocument] = useState<any>(null);
-  const { url: previewUrl, error: documentError } = usePrivateKycDocument(activeDocument);
+  const { url: previewUrl, error: documentError } = usePrivateKycDocument(activeDocument, selected?.id);
   const [reviewForm, setReviewForm] = useState({ status: '', rejectionReason: '' });
   const [submitting, setSubmitting] = useState(false);
 
@@ -456,7 +447,7 @@ export default function KYC() {
                             <div className="w-full h-full bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden flex flex-col">
                               <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50 shrink-0">
                                 <p className="text-xs font-bold text-slate-900 truncate max-w-[70%]">{activeDocument.fileName}</p>
-                                <button onClick={() => handleDownload(activeDocument)} className="text-[10px] font-bold text-slate-900 bg-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-300 transition-colors uppercase tracking-widest">
+                                <button onClick={() => downloadPrivateKyc(activeDocument, selected?.id)} className="text-[10px] font-bold text-slate-900 bg-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-300 transition-colors uppercase tracking-widest">
                                   Download
                                 </button>
                               </div>
@@ -484,7 +475,7 @@ export default function KYC() {
                                 ) : (
                                   <div className="text-center space-y-4">
                                     <p className="text-sm font-medium text-slate-500">Preview not available for this file type.</p>
-                                    <button onClick={() => handleDownload(activeDocument)} className="inline-block px-4 py-2 bg-slate-900 text-white text-xs font-bold uppercase tracking-widest rounded-lg">
+                                    <button onClick={() => downloadPrivateKyc(activeDocument, selected?.id)} className="inline-block px-4 py-2 bg-slate-900 text-white text-xs font-bold uppercase tracking-widest rounded-lg">
                                       Download File
                                     </button>
                                   </div>

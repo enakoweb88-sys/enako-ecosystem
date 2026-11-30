@@ -46,7 +46,8 @@ export class MailService {
         port: smtpPort,
         secure: smtpPort === 465,
         auth: { user: smtpUser, pass: smtpPass },
-        tls: { rejectUnauthorized: false },
+        requireTLS: smtpPort !== 465,
+        tls: { rejectUnauthorized: true, servername: smtpHost, minVersion: 'TLSv1.2' },
         family: 4, // Critical for cloud platforms (Render): prevents ENETUNREACH on IPv6
       } as any);
       this.logger.log('Email operation: see authenticated delivery audit for status');

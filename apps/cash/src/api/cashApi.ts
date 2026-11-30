@@ -390,10 +390,13 @@ export async function logoutCashSession(): Promise<void> {
 // Real KYC Submissions loaded dynamically from Backend API / Database
 const REAL_DATABASE_KYC_RECORDS: any[] = [];
 
-export async function fetchKycDocument(fileUrl: string, submissionId?: string, documentId?: string): Promise<Blob> {
+export async function fetchKycDocument(fileUrl: string, signal?: AbortSignal): Promise<Blob> {
   const url = new URL(fileUrl, new URL(API_BASE_URL).origin);
-  if (url.origin !== new URL(API_BASE_URL).origin || !url.pathname.startsWith('/api/v1/cash-collections/documents/')) throw new Error('This legacy document requires the approved Cash document migration');
-  const response = await cashFetch(url.href, { headers: cashHeaders() });
+  if (url.origin !== new URL(API_BASE_URL).origin || url.username || url.password || url.search || url.hash ||
+      !/^\/api\/v1\/cash-collections\/documents\/[a-zA-Z0-9-]+$/.test(url.pathname)) {
+    throw new Error('This legacy document requires the approved Cash document migration');
+  }
+  const response = await cashFetch(url.href, { headers: cashHeaders(), signal });
   if (!response.ok) throw new Error('Cash document unavailable or access denied'); return response.blob();
 }
 

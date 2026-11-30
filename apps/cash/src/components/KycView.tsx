@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   ShieldCheck, 
   Search, 
@@ -35,6 +35,16 @@ export const KycView: React.FC<KycViewProps> = ({ user, onShowToast, onAutoCreat
   const [openingDocument, setOpeningDocument] = useState<string | null>(null);
   const [documentError, setDocumentError] = useState('');
   const [documentPreview, setDocumentPreview] = useState<{ url: string; name: string; type: string } | null>(null);
+  const documentRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setDocumentPreview(null);
+    setDocumentError('');
+    setOpeningDocument(null);
+    return () => {
+      documentRequest.current?.abort();
+      documentRequest.current = null;
+    };
+  }, [selectedApplicant?.id]);
   useEffect(() => {
     if (!documentPreview) return;
     const handleKey = (event: KeyboardEvent) => {
@@ -77,26 +87,31 @@ export const KycView: React.FC<KycViewProps> = ({ user, onShowToast, onAutoCreat
   }, [loadKyc]);
 
   const openDocument = async (doc: NonNullable<KycSubmission['documents']>[number], download: boolean) => {
-    if (!selectedApplicant || openingDocument) return;
+    if (!selectedApplicant || documentRequest.current) return;
+    const request = new AbortController();
+    documentRequest.current = request;
     setOpeningDocument(doc.id);
     setDocumentError('');
     try {
-      const storedBlob = await fetchKycDocument(doc.fileUrl || '', selectedApplicant.id, doc.id);
+      const storedBlob = await fetchKycDocument(doc.fileUrl || '', request.signal);
       const blob = download ? storedBlob : await prepareDocumentPreview(storedBlob);
+      if (request.signal.aborted) return;
       const url = URL.createObjectURL(blob);
       if (download) {
         const link = document.createElement('a');
         link.href = url;
         link.download = doc.fileName || 'document';
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        try { link.click(); } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
       } else {
         setDocumentPreview({ url, name: doc.fileName || 'Document', type: blob.type });
       }
     } catch (error) {
-      setDocumentError(error instanceof Error ? error.message : 'Unable to open this document.');
+      if (!request.signal.aborted) setDocumentError(error instanceof Error ? error.message : 'Unable to open this document.');
     } finally {
-      setOpeningDocument(null);
+      if (documentRequest.current === request) {
+        documentRequest.current = null;
+        setOpeningDocument(null);
+      }
     }
   };
 
