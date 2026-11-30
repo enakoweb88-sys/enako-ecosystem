@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: dev-ci-${{ github.ref }}
@@ -43,12 +44,16 @@ jobs:
           filters: |
             backend:
               - 'apps/backend/**'
+              - '.github/workflows/dev-ci-cd.yml'
             enako-os:
               - 'apps/enako-os/**'
+              - '.github/workflows/dev-ci-cd.yml'
             cash:
               - 'apps/cash/**'
+              - '.github/workflows/dev-ci-cd.yml'
             kyc:
               - 'apps/kyc/**'
+              - '.github/workflows/dev-ci-cd.yml'
 
   # -----------------------------------------------------------
   # 2. Backend CI (NestJS + Prisma)
@@ -73,7 +78,7 @@ jobs:
           cache-dependency-path: 'apps/backend/package-lock.json'
 
       - name: Install Dependencies
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts --workspaces=false
 
       - name: Generate Prisma Client
         run: npx prisma generate
@@ -96,20 +101,24 @@ jobs:
         include:
           - app: enako-os
             path: apps/enako-os
+            changed: ${{ needs.detect-changes.outputs.enako-os }}
           - app: cash
             path: apps/cash
+            changed: ${{ needs.detect-changes.outputs.cash }}
           - app: kyc
             path: apps/kyc
-    if: ${{ needs.detect-changes.outputs[matrix.app] == 'true' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+            changed: ${{ needs.detect-changes.outputs.kyc }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: ${{ matrix.path }}
     steps:
       - name: Checkout Repository
+        if: ${{ matrix.changed == 'true' || github.event_name != 'push' }}
         uses: actions/checkout@v4
 
       - name: Setup Node.js
+        if: ${{ matrix.changed == 'true' || github.event_name != 'push' }}
         uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -117,12 +126,15 @@ jobs:
           cache-dependency-path: '${{ matrix.path }}/package-lock.json'
 
       - name: Install Dependencies
-        run: npm ci --ignore-scripts
+        if: ${{ matrix.changed == 'true' || github.event_name != 'push' }}
+        run: npm ci --ignore-scripts --workspaces=false
 
       - name: Run Linter / Typecheck
+        if: ${{ matrix.changed == 'true' || github.event_name != 'push' }}
         run: npm run lint --if-present
 
       - name: Build Frontend Application
+        if: ${{ matrix.changed == 'true' || github.event_name != 'push' }}
         run: npm run build
 
   # -----------------------------------------------------------
