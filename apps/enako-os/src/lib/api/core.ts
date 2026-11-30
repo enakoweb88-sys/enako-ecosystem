@@ -66,7 +66,11 @@ export async function refreshSession() {
   })().finally(() => { refreshInFlight = null; });
   return refreshInFlight;
 }
-export class ApiError extends Error { constructor(message: string, public status: number) { super(message); } }
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public requestId?: string) {
+    super(message);
+  }
+}
 export async function apiRequest<T>(path: string, options: RequestInit = {}, responseType: 'json' | 'blob' = 'json', timeoutMs = 15000): Promise<T> {
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
@@ -86,7 +90,9 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, res
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     const message = payload.message || ({ 401: 'Please sign in again', 403: 'You do not have access', 404: 'Record not found', 409: 'The record changed. Refresh and try again', 422: 'Check the submitted details', 429: 'Too many requests. Please wait before retrying' } as Record<number, string>)[response.status] || 'The service could not complete the request';
-    throw new ApiError(Array.isArray(message) ? message.join(', ') : message, response.status);
+    const requestId = typeof payload.requestId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(payload.requestId)
+      ? payload.requestId : undefined;
+    throw new ApiError(Array.isArray(message) ? message.join(', ') : message, response.status, requestId);
   }
   if (response.status === 204) return undefined as T;
   if (responseType === 'blob') return await response.blob() as T;

@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams, useLocation, Link } from 'react-router-do
 import { ArrowRight, ArrowLeft, Mail, LockKeyhole, Eye, EyeOff, ShieldCheck, AlertCircle, Users, Layers3, ChartNoAxesCombined, BriefcaseBusiness, LoaderCircle, CircleHelp, Code2 } from 'lucide-react';
 import './Login.css';
 import { useAuth } from '../lib/auth';
+import { ApiError } from '../lib/api/core';
 
 type Role = 'CEO' | 'CTO' | 'MANAGER' | 'EMPLOYEE' | 'OUTREACH_MANAGER';
 
@@ -80,7 +81,7 @@ export default function Login() {
       } else if (isLocalDevelopment && msg.toLowerCase().includes('invalid credentials')) {
         setError('These credentials were not recognised by the local test database. Use the local development account and its saved password.');
       } else {
-        setError(msg);
+        setError(err instanceof ApiError && err.status >= 500 && err.requestId ? `${msg} Reference: ${err.requestId}` : msg);
       }
     } finally {
       setLoading(false);
