@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { api } from '../lib/api';
+import { ApiError } from '../lib/api/core';
 import { useAuth } from '../lib/auth';
 import { toast } from 'sonner';
 import { EmployeeDashboard } from './dashboards/EmployeeDashboard';
@@ -101,7 +102,7 @@ export default function Employees() {
   const [employees, setEmployees] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; requestId?: string } | null>(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [showModal, setShowModal] = useState(false);
@@ -137,8 +138,11 @@ export default function Employees() {
         const updated = res.items.find((e: any) => e.id === viewEmployee.id);
         if (updated) setViewEmployee(updated);
       }
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError({
+        message: e instanceof Error ? e.message : 'Could not load the employee directory.',
+        requestId: e instanceof ApiError ? e.requestId : undefined,
+      });
     } finally {
       setLoading(false);
     }
@@ -776,7 +780,15 @@ export default function Employees() {
           </div>
         </div>
 
-        {error && <div className="p-4 text-xs text-rose-700 bg-rose-50 border-b border-rose-200">{error}</div>}
+        {error && (
+          <div role="alert" className="p-4 text-xs text-rose-700 bg-rose-50 border-b border-rose-200">
+            <p>{error.message}</p>
+            {error.requestId && <p className="mt-1 break-all">Support reference {error.requestId}</p>}
+            <button type="button" onClick={() => void load()} className="mt-2 font-semibold underline">
+              Retry loading employees
+            </button>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -793,7 +805,7 @@ export default function Employees() {
               {loading ? (
                 <tr><td colSpan={5} className="px-6 py-12 text-center text-xs text-slate-500">Loading operatives...</td></tr>
               ) : employees.length === 0 ? (
-                <tr><td colSpan={5} className="px-6 py-12 text-center text-xs text-slate-500">No operatives found.</td></tr>
+                error ? null : <tr><td colSpan={5} className="px-6 py-12 text-center text-xs text-slate-500">No operatives found.</td></tr>
               ) : employees.map(emp => (
                 <tr key={emp.id} className="hover:bg-slate-50/70 transition-colors group">
                   <td className="px-6 py-4">
