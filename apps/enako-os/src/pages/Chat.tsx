@@ -380,6 +380,8 @@ export default function Chat() {
             const name = m.sender?.fullName ?? 'Unknown';
             const initials = name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase();
             const isMe = m.senderId === user?.id;
+            const sentAt = new Date(m.createdAt ?? NaN);
+            const hasSentDate = Number.isFinite(sentAt.getTime());
             return (
               <div key={m.id ?? idx} className={cn('flex gap-4', isMe && 'flex-row-reverse')}>
                 {m.sender?.avatarUrl ? (
@@ -390,11 +392,13 @@ export default function Chat() {
                   </div>
                 )}
                 <div className={cn('max-w-[70%] space-y-1', isMe && 'items-end flex flex-col')}>
-                  <div className={cn('flex items-baseline gap-2', isMe && 'flex-row-reverse')}>
+                  <div className={cn('flex flex-wrap items-baseline gap-x-2 gap-y-1', isMe && 'flex-row-reverse')}>
                     <span className="font-bold text-sm text-primary">{name}</span>
-                    <span className="text-[10px] font-mono text-secondary">
-                      {new Date(m.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}
-                    </span>
+                    {hasSentDate && (
+                      <time dateTime={sentAt.toISOString()} className="text-[10px] font-mono text-secondary">
+                        {sentAt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}
+                      </time>
+                    )}
                   </div>
                   <div className={cn(
                     'px-4 py-3 rounded-2xl text-sm leading-relaxed',
