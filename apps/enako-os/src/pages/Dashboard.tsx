@@ -27,9 +27,9 @@ export default function Dashboard() {
     /field marketer|field marketing/i.test((user as any)?.responsibilities || '');
 
   const activeDepartment = () => {
-    if (isMarketer) return 'marketer';
     if (role === 'ceo') return 'ceo';
     if (role === 'cto') return 'engineering';
+    if (isMarketer) return 'marketer';
     if (role === 'manager' || dept.includes('management') || dept.includes('executive') || dept.includes('strategy') || dept.includes('director')) return 'manager';
     if (role === 'outreach_manager') return 'outreach';
 

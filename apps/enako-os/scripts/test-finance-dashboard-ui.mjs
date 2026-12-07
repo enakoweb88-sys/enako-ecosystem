@@ -15,6 +15,7 @@ import { WorkspaceErrorBoundary } from './src/components/WorkspaceErrorBoundary'
 import { AuthProvider } from './src/lib/auth';
 import Dashboard from './src/pages/Dashboard';
 import DashboardLayout from './src/layouts/DashboardLayout';
+import { dismissHeaderItems, loadHeaderDismissals } from './src/lib/header-dismissals';
 import DocumentLibrary from './src/pages/DocumentLibrary';
 import EngineeringWorkspace from './src/pages/EngineeringWorkspace';
 import { ApiError, apiRequest } from './src/lib/api/core';
@@ -68,6 +69,28 @@ assert.ok(engineeringHtml.includes('Add system'));
 const libraryHtml = renderToString(<AuthProvider><MemoryRouter><DocumentLibrary /></MemoryRouter></AuthProvider>);
 assert.ok(libraryHtml.includes('Write a document'));
 assert.ok(libraryHtml.includes('Upload a file'));
+
+const ctoProfile = { id: 'cto-profile', email: 'cto@example.test', fullName: 'CTO', role: 'CTO', title: 'Field Marketing' };
+Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => key === 'enako_user' ? JSON.stringify(ctoProfile) : null } });
+const ctoFinance = renderToString(<AuthProvider><MemoryRouter initialEntries={['/app/subscriptions']}>
+  <Routes><Route path="/app" element={<DashboardLayout />}><Route path="subscriptions" element={<p>Subscriptions workspace</p>} /></Route></Routes>
+</MemoryRouter></AuthProvider>);
+for (const label of ['Finance', 'Operations', 'Messages', 'Marketing', 'Websites', 'Docs', 'Security']) {
+  assert.ok(ctoFinance.includes('title="' + label + '"'), 'CTO sidebar is missing ' + label);
+}
+assert.ok(ctoFinance.includes('href="/app/subscriptions"'));
+assert.ok(!ctoFinance.includes('title="Human Resources"'));
+console.log('PASS: CTO sees Operations and Subscriptions without Human Resources.');
+
+const headerStorage = new Map();
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => headerStorage.get(key) ?? null, setItem: (key, value) => headerStorage.set(key, value) } });
+dismissHeaderItems('cto-profile', 'broadcast', ['old-broadcast']);
+dismissHeaderItems('cto-profile', 'alert', ['old-alert']);
+assert.deepEqual(loadHeaderDismissals('cto-profile', 'broadcast'), ['old-broadcast']);
+assert.deepEqual(loadHeaderDismissals('cto-profile', 'alert'), ['old-alert']);
+assert.deepEqual(loadHeaderDismissals('other-user', 'broadcast'), []);
+assert.ok(!loadHeaderDismissals('cto-profile', 'alert').includes('new-alert'));
+console.log('PASS: dismissed header items stay hidden for their account and do not suppress new items.');
 
 const boundary = new WorkspaceErrorBoundary({ children: <p>Dashboard content</p> });
 assert.equal(renderToString(boundary.render()), '<p>Dashboard content</p>');

@@ -1,7 +1,7 @@
 import { Outlet, NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
 import { motion, AnimatePresence } from 'motion/react';
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { useCallback, useEffect, useState, useRef, useMemo } from 'react';
 import {
   LayoutDashboard, CreditCard, Wallet, DollarSign, TrendingUp,
   ClipboardList, UtensilsCrossed, Target, Users, Calendar, User,
@@ -18,6 +18,7 @@ import { api } from '../lib/api';
 import { WorkspaceErrorBoundary } from '../components/WorkspaceErrorBoundary';
 import FieldMarketerLayout from './FieldMarketerLayout';
 import { canAccessSidebarCategory, isAccountantWorkspace } from '../lib/workspace-access';
+import { dismissHeaderItems, loadHeaderDismissals } from '../lib/header-dismissals';
 
 interface SubNavItem {
   label: string;
@@ -49,12 +50,12 @@ interface RailCategory {
 export default function DashboardLayout() {
   const { user } = useAuth();
 
-  const isFieldMarketer =
+  const isFieldMarketer = user?.role !== 'CTO' &&
     /field marketer|field marketing/i.test(`${user?.title || ''} ${(user as any)?.responsibilities || ''}`);
 
   return isFieldMarketer
     ? <FieldMarketerLayout />
-    : <EnterpriseDashboardLayout />;
+    : <EnterpriseDashboardLayout key={user?.id} />;
 }
 
 function EnterpriseDashboardLayout() {
@@ -76,8 +77,11 @@ function EnterpriseDashboardLayout() {
   const [hrActiveDepts, setHrActiveDepts] = useState<string[]>([]);
 
   const [announcement, setAnnouncement] = useState<any>(null);
-  const [showBanner, setShowBanner] = useState(true);
-  const [showNotifBanner, setShowNotifBanner] = useState(true);
+  const userId = user?.id ?? '';
+  const [dismissedBroadcasts, setDismissedBroadcasts] = useState(() => loadHeaderDismissals(userId, 'broadcast'));
+  const [dismissedAlerts, setDismissedAlerts] = useState(() => loadHeaderDismissals(userId, 'alert'));
+  const headerAlerts = notifications.filter(item => !item.readAt && !dismissedAlerts.includes(item.id));
+  const showAnnouncement = announcement && !dismissedBroadcasts.includes(announcement.id);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
@@ -102,6 +106,7 @@ function EnterpriseDashboardLayout() {
   };
 
   const role = getEffectiveRole();
+  const canSeeNav = useCallback((roles: string[]) => userRole === 'cto' || roles.includes(role), [role, userRole]);
   const fullName = user?.fullName ?? 'Executive User';
   const email = user?.email ?? '';
 
@@ -579,10 +584,10 @@ function EnterpriseDashboardLayout() {
   const accessibleCategories = useMemo(() => {
     return railCategories.filter(cat => {
       if (!canAccessSidebarCategory(user, cat.id)) return false;
-      if (cat.roles.includes(role)) return true;
-      return cat.sections.some(s => s.items.some(item => item.roles.includes(role)));
+      if (canSeeNav(cat.roles)) return true;
+      return cat.sections.some(s => s.items.some(item => canSeeNav(item.roles)));
     });
-  }, [railCategories, role, user]);
+  }, [railCategories, canSeeNav, user]);
 
   // Current active category configuration
   const currentCategory = useMemo(() => {
@@ -598,7 +603,7 @@ function EnterpriseDashboardLayout() {
     let target = cat.landingPath;
     if (!target) {
       for (const sec of cat.sections) {
-        const item = sec.items.find(it => it.roles.includes(role));
+        const item = sec.items.find(it => canSeeNav(it.roles));
         if (item) {
           target = item.path;
           break;
@@ -632,7 +637,7 @@ function EnterpriseDashboardLayout() {
     const timer = window.setInterval(refresh, 15_000);
     window.addEventListener('focus', refresh);
     window.addEventListener('enako:notifications-read', refresh);
-    api.announcements().then(items => { if (active && Array.isArray(items) && items.length) setAnnouncement(items[0]); }).catch(() => {});
+    api.announcements().then(items => { if (active && Array.isArray(items)) setAnnouncement(items[0] ?? null); }).catch(() => {});
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('enako:notifications-read', refresh); };
   }, [location.pathname, user?.id]);
 
@@ -653,7 +658,7 @@ function EnterpriseDashboardLayout() {
         accessibleCategories.forEach(cat => {
           cat.sections.forEach(sec => {
             sec.items.forEach(it => {
-              if (it.roles.includes(role) && it.label.toLowerCase().includes(q)) {
+              if (canSeeNav(it.roles) && it.label.toLowerCase().includes(q)) {
                 localMatches.push({
                   id: `nav-${it.path}`,
                   type: 'PAGE',
@@ -676,7 +681,7 @@ function EnterpriseDashboardLayout() {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, accessibleCategories, role]);
+  }, [searchQuery, accessibleCategories, canSeeNav]);
 
   const handleLogout = async () => {
     await logout();
@@ -865,7 +870,7 @@ function EnterpriseDashboardLayout() {
         {/* Sub-Sidebar Nav Lists */}
         <div className="flex-1 overflow-y-auto px-2 py-3 space-y-4 scrollbar-hide text-xs">
           {currentCategory.sections.map((section, idx) => {
-            const accessibleItems = section.items.filter(item => item.roles.includes(role));
+            const accessibleItems = section.items.filter(item => canSeeNav(item.roles));
             if (accessibleItems.length === 0) return null;
 
             return (
@@ -1214,7 +1219,7 @@ function EnterpriseDashboardLayout() {
         {/* Banner Announcements - ENAKO Brand Colors */}
         <div className="flex flex-col z-40 sticky top-0">
           <AnimatePresence>
-            {announcement && showBanner && (
+            {showAnnouncement && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: 'auto', opacity: 1 }}
@@ -1228,7 +1233,8 @@ function EnterpriseDashboardLayout() {
                   </p>
                 </div>
                 <button
-                  onClick={() => setShowBanner(false)}
+                  aria-label="Dismiss broadcast"
+                  onClick={() => setDismissedBroadcasts(dismissHeaderItems(userId, 'broadcast', [announcement.id]))}
                   className="p-1 hover:bg-white/10 rounded-full transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -1238,7 +1244,7 @@ function EnterpriseDashboardLayout() {
           </AnimatePresence>
 
           <AnimatePresence>
-            {unreadCount > 0 && showNotifBanner && (
+            {headerAlerts.length > 0 && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: 'auto', opacity: 1 }}
@@ -1248,7 +1254,7 @@ function EnterpriseDashboardLayout() {
                 <div className="flex items-center gap-3">
                   <Bell className="w-4 h-4" />
                   <p className="text-xs sm:text-sm font-medium">
-                    You have <span className="font-bold">{unreadCount}</span> unread alert{unreadCount > 1 ? 's' : ''}
+                    You have <span className="font-bold">{headerAlerts.length}</span> unread alert{headerAlerts.length > 1 ? 's' : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -1259,7 +1265,8 @@ function EnterpriseDashboardLayout() {
                     View
                   </button>
                   <button
-                    onClick={() => setShowNotifBanner(false)}
+                    aria-label="Dismiss alert banner"
+                    onClick={() => setDismissedAlerts(dismissHeaderItems(userId, 'alert', headerAlerts.map(item => item.id)))}
                     className="p-1 hover:bg-white/20 rounded-full transition-colors cursor-pointer"
                   >
                     <X className="w-4 h-4" />
