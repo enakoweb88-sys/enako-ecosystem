@@ -76,9 +76,7 @@ export default function Login() {
       navigate(next, { replace: true });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Login failed. Please try again.';
-      if (msg.toLowerCase().includes('failed to fetch') || msg.toLowerCase().includes('networkerror')) {
-        setError('Cannot reach the server. Check your connection or try again later.');
-      } else if (isLocalDevelopment && msg.toLowerCase().includes('invalid credentials')) {
+      if (isLocalDevelopment && msg.toLowerCase().includes('invalid credentials')) {
         setError('These credentials were not recognised by the local test database. Use the local development account and its saved password.');
       } else {
         setError(err instanceof ApiError && err.status >= 500 && err.requestId ? `${msg} Reference: ${err.requestId}` : msg);

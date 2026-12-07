@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { cn } from '../../lib/utils';
 import { api } from '../../lib/api';
+import { ConnectionError } from '../../lib/api/connection-error';
 import { useAuth } from '../../lib/auth';
 
 function fmt(val: string | number | null | undefined, currency = true) {
@@ -27,6 +28,8 @@ export function EmployeeDashboard({ targetUser, marketer = false }: EmployeeDash
   const [goals, setGoals] = useState<any[]>([]);
   const [meals, setMeals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     if (!user?.id) {
@@ -34,14 +37,21 @@ export function EmployeeDashboard({ targetUser, marketer = false }: EmployeeDash
       return;
     }
     setLoading(true);
+    setConnectionError(null);
+    let active = true;
+    const fallback = <T,>(value: T) => (error: unknown): T => {
+      if (error instanceof ConnectionError) throw error;
+      return value;
+    };
 
     Promise.all([
-      api.tasks().catch(() => []),
-      api.expenses().catch(() => ({ items: [], totals: [] })),
-      api.goals().catch(() => []),
-      api.meals().catch(() => ({ items: [], totals: {} })),
+      api.tasks().catch(fallback([])),
+      api.expenses().catch(fallback({ items: [], totals: [] })),
+      api.goals().catch(fallback([])),
+      api.meals().catch(fallback({ items: [], totals: {} })),
     ])
       .then(([allTasks, allExpenses, allGoals, allMeals]) => {
+        if (!active) return;
         // The API uses assignee/assigneeId and owner/ownerId. Keep the legacy
         // aliases too so historical cached responses remain readable.
         const myTasks = Array.isArray(allTasks)
@@ -66,11 +76,22 @@ export function EmployeeDashboard({ targetUser, marketer = false }: EmployeeDash
         setGoals(myGoals);
         setMeals(myMeals);
       })
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [user?.id]);
+      .catch(error => {
+        if (!active) return;
+        if (error instanceof ConnectionError) setConnectionError(error.message);
+        else console.error(error);
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [user?.id, loadAttempt]);
 
   if (loading) return <div className="text-slate-500 text-xs font-bold uppercase tracking-wider py-8">Loading Operative Workspace...</div>;
+  if (connectionError) return (
+    <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+      <p>{connectionError}</p>
+      <button type="button" className="mt-2 font-semibold underline" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Try again</button>
+    </div>
+  );
 
   const completedTasks = tasks.filter(t => t.status === 'DONE' || t.status === 'COMPLETED').length;
   const pendingTasks = tasks.length - completedTasks;

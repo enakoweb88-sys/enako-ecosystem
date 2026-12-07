@@ -23,9 +23,9 @@ export function FinanceDashboard() {
     setLoading(true);
     try {
       const result = await loadFinanceDashboard(api);
-      setData(result.data);
+      if (!result.connectionError || result.failed.length < 5) setData(result.data);
       const labels: Record<string, string> = { accounts: 'account summary', banking: 'bank accounts', budget: 'budgets', cashPosition: 'cash position', invoices: 'invoices' };
-      setError(result.failed.length ? `Could not load: ${result.failed.map(key => labels[key]).join(', ')}. Use Refresh to try again.` : null);
+      setError(result.connectionError?.message ?? (result.failed.length ? `Could not load: ${result.failed.map(key => labels[key]).join(', ')}. Use Refresh to try again.` : null));
     } catch { setError('Finance data could not be loaded. Please use Refresh to try again.'); }
     finally { setLoading(false); }
   };

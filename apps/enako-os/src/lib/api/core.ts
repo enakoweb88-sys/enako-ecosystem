@@ -1,3 +1,5 @@
+import { ConnectionError } from './connection-error';
+
 export type RoleName = 'CEO' | 'CTO' | 'MANAGER' | 'EMPLOYEE' | 'OUTREACH_MANAGER';
 
 export type AuthUser = {
@@ -55,14 +57,25 @@ export function clearSession() {
     .forEach(k => sessionStorage.removeItem(k));
 }
 
+function requestError(error: unknown) {
+  return error instanceof TypeError || (error instanceof Error && error.name === 'TimeoutError')
+    ? new ConnectionError(error)
+    : error;
+}
+
+async function fetchApi(url: string, options: RequestInit) {
+  try { return await fetch(url, options); }
+  catch (error) { throw requestError(error); }
+}
+
 let refreshInFlight: Promise<void> | null = null;
 export async function refreshSession() {
   if (!refreshInFlight) refreshInFlight = (async () => {
     const refreshToken = sessionStorage.getItem('enako_refresh_token');
-    if (!refreshToken) throw new Error('Session expired');
-    const response = await fetch(API_BASE_URL + '/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }), credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error('Session expired');
-    storeSession(await response.json());
+    if (!refreshToken) throw new ApiError('Session expired', 401);
+    const response = await fetchApi(API_BASE_URL + '/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }), credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new ApiError(response.status === 401 || response.status === 403 ? 'Session expired' : 'The service could not refresh your session. Please try again.', response.status);
+    storeSession(await readResponse(response, 'json'));
   })().finally(() => { refreshInFlight = null; });
   return refreshInFlight;
 }
@@ -71,22 +84,34 @@ export class ApiError extends Error {
     super(message);
   }
 }
+
+async function readResponse(response: Response, responseType: 'json' | 'blob') {
+  try { return await (responseType === 'blob' ? response.blob() : response.json()); }
+  catch (error) {
+    if (error instanceof SyntaxError) throw new Error('The API returned an invalid response. Check the API address.', { cause: error });
+    throw requestError(error);
+  }
+}
+
 export async function apiRequest<T>(path: string, options: RequestInit = {}, responseType: 'json' | 'blob' = 'json', timeoutMs = 15000): Promise<T> {
   const headers = new Headers(options.headers);
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   const originalToken = getAccessToken();
   if (originalToken) headers.set('Authorization', 'Bearer ' + originalToken);
-  const perform = () => fetch(API_BASE_URL + path, { ...options, headers, credentials: 'same-origin', cache: 'no-store', signal: options.signal ?? AbortSignal.timeout(timeoutMs) });
-  let response: Response;
-  try {
-    response = await perform();
-    if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) {
-      try { if (getAccessToken() === originalToken) await refreshSession(); }
-      catch (error) { clearSession(); window.dispatchEvent(new Event('enako:session-expired')); throw error; }
-      headers.set('Authorization', 'Bearer ' + getAccessToken()); response = await perform();
-      if (response.status === 401) { clearSession(); window.dispatchEvent(new Event('enako:session-expired')); }
+  const perform = () => fetchApi(API_BASE_URL + path, { ...options, headers, credentials: 'same-origin', cache: 'no-store', signal: options.signal ?? AbortSignal.timeout(timeoutMs) });
+  let response = await perform();
+  if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) {
+    try { if (getAccessToken() === originalToken) await refreshSession(); }
+    catch (error) {
+      if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        clearSession(); window.dispatchEvent(new Event('enako:session-expired'));
+      }
+      throw error;
     }
-  } catch (error) { if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) throw new Error('The request timed out. Check its saved state before retrying.'); throw error; }
+    headers.set('Authorization', 'Bearer ' + getAccessToken());
+    response = await perform();
+    if (response.status === 401) { clearSession(); window.dispatchEvent(new Event('enako:session-expired')); }
+  }
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     const message = payload.message || ({ 401: 'Please sign in again', 403: 'You do not have access', 404: 'Record not found', 409: 'The record changed. Refresh and try again', 422: 'Check the submitted details', 429: 'Too many requests. Please wait before retrying' } as Record<number, string>)[response.status] || 'The service could not complete the request';
@@ -95,6 +120,5 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, res
     throw new ApiError(Array.isArray(message) ? message.join(', ') : message, response.status, requestId);
   }
   if (response.status === 204) return undefined as T;
-  if (responseType === 'blob') return await response.blob() as T;
-  try { return await response.json() as T; } catch { throw new Error('The API returned an invalid response. Check the API address.'); }
+  return await readResponse(response, responseType) as T;
 }

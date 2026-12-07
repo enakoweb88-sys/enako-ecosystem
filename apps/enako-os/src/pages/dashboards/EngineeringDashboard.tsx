@@ -2,6 +2,7 @@
 import { Link } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { ConnectionError } from '../../lib/api/connection-error';
 import { Activity, ArrowRight, ArrowUpRight, Check, ChevronRight, Clock3, Code2, FilePlus2, GitBranch, GitCommitHorizontal, Layers3, ListTodo, LockKeyhole, RefreshCw, Server, ShieldCheck, Terminal, Unplug, AlertCircle } from 'lucide-react';
 
 type Metric = string | number | null;
@@ -42,7 +43,7 @@ export function EngineeringDashboard() {
       const overview = await api.engineeringOverview();
       setData({ kpis: overview?.kpis ?? {}, integrations: Array.isArray(overview?.integrations) ? overview.integrations : [], deployments: Array.isArray(overview?.deployments) ? overview.deployments : [], tasks: Array.isArray(overview?.tasks) ? overview.tasks.slice(0, 6) : [], auditLogs: Array.isArray(overview?.auditLogs) ? overview.auditLogs.slice(0, 5) : [] });
       setUpdatedAt(new Date()); setError(null);
-    } catch { setError('Engineering data could not be refreshed. Please try again.'); }
+    } catch (error) { setError(error instanceof ConnectionError ? error.message : 'Engineering data could not be refreshed. Please try again.'); }
     finally { setLoading(false); setRefreshing(false); inFlight.current = false; }
   }, []);
   useEffect(() => {

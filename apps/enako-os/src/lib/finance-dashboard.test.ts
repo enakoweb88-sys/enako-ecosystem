@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadFinanceDashboard, treasuryBalances } from './finance-dashboard';
+import { ConnectionError } from './api/connection-error';
 
 const source = () => ({
   accountsSummary: async () => ({ assets: 1500 }),
@@ -38,6 +39,14 @@ test('every section may fail without rejecting the whole dashboard', async () =>
   assert.equal(result.failed.length, 5);
   assert.deepEqual(result.data.banking, []);
   assert.deepEqual(result.data.invoices.recent, []);
+});
+
+test('a connection failure reaches the dashboard while other sections load', async () => {
+  const api = source();
+  api.banking = async () => { throw new ConnectionError(new TypeError('Failed to fetch')); };
+  const result = await loadFinanceDashboard(api);
+  assert.match(result.connectionError?.message ?? '', /check your internet connection/i);
+  assert.equal(result.data.accounts.assets, 1500);
 });
 
 test('treasury totals keep currencies separate and ignore invalid balances', () => {
