@@ -5,27 +5,12 @@ import { api } from '../lib/api';
 import { subscriptionReceiptAccept } from '../lib/api/subscriptions';
 import { toast } from 'sonner';
 
-const DEPARTMENTS = [
-  'Engineering & Tech',
-  'Operations & Workflow',
-  'Marketing & Growth',
-  'Finance & Accounting',
-  'Human Resources',
-  'Executive Office',
-  'Customer Support'
-];
-
 const POPULAR_SERVICES = [
-  'AWS Cloud Infrastructure',
-  'Google Workspace Business',
-  'Slack Enterprise Grid',
-  'Microsoft 365 Enterprise',
-  'GitHub Enterprise',
-  'Zoom Video Communications',
-  'Figma Organization',
-  'OpenAI API Services',
-  'Cloudflare Enterprise',
-  'Other'
+  'Canva Pro',
+  'CapCut Pro',
+  'Render',
+  'ChatGPT Plus',
+  'Zoho Email',
 ];
 
 export default function CreateSubscriptionPage() {
@@ -39,8 +24,6 @@ export default function CreateSubscriptionPage() {
   const [cycle, setCycle] = useState<'Monthly' | 'Yearly'>('Monthly');
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [nextBilling, setNextBilling] = useState('');
-  const [department, setDepartment] = useState(DEPARTMENTS[0]);
-  const [seats, setSeats] = useState('');
   const [notes, setNotes] = useState('');
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -102,8 +85,6 @@ export default function CreateSubscriptionPage() {
       cycle,
       startDate,
       nextBilling: nextBilling || startDate,
-      department,
-      seats: seats.trim() || undefined,
       notes: notes.trim() || undefined,
     };
 
@@ -168,7 +149,7 @@ export default function CreateSubscriptionPage() {
               <input
                 type="text"
                 required
-                placeholder="e.g. AWS Cloud Infrastructure, Google Workspace, Zoom Enterprise"
+                placeholder="e.g. Canva Pro"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-slate-50/60 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-[#001f5b] focus:bg-white transition-all placeholder:text-slate-400"
@@ -179,7 +160,7 @@ export default function CreateSubscriptionPage() {
                 <span className="text-[10px] text-slate-400 font-semibold uppercase mr-1 self-center">
                   Quick select:
                 </span>
-                {POPULAR_SERVICES.slice(0, 5).map((srv) => (
+                {POPULAR_SERVICES.map((srv) => (
                   <button
                     type="button"
                     key={srv}
@@ -192,37 +173,6 @@ export default function CreateSubscriptionPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Cost Center / Department
-                </label>
-                <select
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50/60 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-[#001f5b] focus:bg-white"
-                >
-                  {DEPARTMENTS.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Licensed Seats / Plan Tier (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 50 Seats - Business Plus, Unlimited Tier"
-                  value={seats}
-                  onChange={(e) => setSeats(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50/60 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-[#001f5b] focus:bg-white placeholder:text-slate-400"
-                />
-              </div>
-            </div>
           </div>
         </div>
 
@@ -295,16 +245,6 @@ export default function CreateSubscriptionPage() {
               </div>
             </div>
 
-            {currency !== 'XAF' && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs flex items-center justify-between">
-                <span className="text-slate-600">
-                  Calculated FCFA Equivalent ({currency} @ {exchangeRate} XAF):
-                </span>
-                <span className="font-bold text-slate-900 text-sm">
-                  {numCostInXaf.toLocaleString('en-US', { maximumFractionDigits: 0 })} FCFA / {cycle}
-                </span>
-              </div>
-            )}
           </div>
         </div>
 
