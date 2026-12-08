@@ -2,8 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { api } from '../lib/api';
-import { useAuth } from '../lib/auth';
-import { apiRequest } from '../lib/api/core';
+import { subscriptionReceiptAccept } from '../lib/api/subscriptions';
 import { toast } from 'sonner';
 
 const DEPARTMENTS = [
@@ -31,7 +30,6 @@ const POPULAR_SERVICES = [
 
 export default function CreateSubscriptionPage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
 
   const [name, setName] = useState('');
   const [cost, setCost] = useState('');
@@ -44,7 +42,6 @@ export default function CreateSubscriptionPage() {
   const [department, setDepartment] = useState(DEPARTMENTS[0]);
   const [seats, setSeats] = useState('');
   const [notes, setNotes] = useState('');
-  const [receiptUrl, setReceiptUrl] = useState('');
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -96,23 +93,6 @@ export default function CreateSubscriptionPage() {
     }
 
     setSubmitting(true);
-    let finalReceiptUrl = receiptUrl;
-
-    if (receiptFile) {
-      try {
-        const formData = new FormData();
-        formData.append('file', receiptFile);
-        const uploadRes = await apiRequest<{ url: string }>('/files/upload', {
-          method: 'POST',
-          body: formData,
-        });
-        finalReceiptUrl = uploadRes.url;
-      } catch (err: any) {
-        toast.error('Receipt upload failed; subscription was not saved');
-        setSubmitting(false); return;
-      }
-    }
-
     const payload = {
       name: name.trim(),
       cost: Number(cost),
@@ -120,17 +100,15 @@ export default function CreateSubscriptionPage() {
       costInXaf: numCostInXaf,
       exchangeRate: Number(exchangeRate) || 1,
       cycle,
-      status: 'Active' as const,
       startDate,
       nextBilling: nextBilling || startDate,
       department,
       seats: seats.trim() || undefined,
       notes: notes.trim() || undefined,
-      receiptUrl: finalReceiptUrl,
     };
 
     try {
-      await api.createSubscription(payload);
+      await api.createSubscription(payload, receiptFile ?? undefined);
 
       toast.success(`${payload.name} subscription logged successfully!`);
       navigate('/app/subscriptions');
@@ -378,6 +356,23 @@ export default function CreateSubscriptionPage() {
             onChange={(e) => setNotes(e.target.value)}
             className="w-full p-4 bg-slate-50/60 border border-slate-200 rounded-lg text-xs font-medium text-slate-900 outline-none focus:border-[#001f5b] focus:bg-white transition-all placeholder:text-slate-400 leading-relaxed"
           />
+        </div>
+
+        <div className="space-y-2">
+          <label htmlFor="subscription-receipt" className="block text-xs font-bold text-slate-900">
+            Receipt (optional)
+          </label>
+          <input
+            id="subscription-receipt"
+            type="file"
+            accept={subscriptionReceiptAccept}
+            aria-describedby="subscription-receipt-help"
+            onChange={(event) => setReceiptFile(event.target.files?.[0] ?? null)}
+            className="block w-full rounded-lg border border-slate-200 p-3 text-xs text-slate-700"
+          />
+          <p id="subscription-receipt-help" className="text-xs text-slate-500">
+            PDF, PNG, JPEG or WebP, up to 10 MB. Only managers and the CEO can view or download it.
+          </p>
         </div>
 
         {/* Footer Buttons (No Cards) */}

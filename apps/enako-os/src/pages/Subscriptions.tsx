@@ -9,13 +9,13 @@ import {
   Clock,
   TrendingUp,
   CheckCircle2,
-  AlertCircle,
-  ExternalLink
+  AlertCircle
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '../lib/utils';
 import { api } from '../lib/api';
 import { apiRequest } from '../lib/api/core';
+import { subscriptionReceiptAccept } from '../lib/api/subscriptions';
 import { useAuth } from '../lib/auth';
 
 type Subscription = {
@@ -33,22 +33,71 @@ type Subscription = {
   receiptUrl?: string;
 };
 
-async function downloadReceipt(url: string) {
-  if (!/^\/api\/v1\/files\/private\/[a-zA-Z0-9-]+$/.test(url)) { toast.error('This receipt needs an authorized retrieval link.'); return; }
+const receiptExtensions: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+async function openReceipt(url: string, view: boolean) {
+  if (!/^\/api\/v1\/files\/private\/[a-zA-Z0-9-]+$/.test(url)) {
+    toast.error('This receipt needs an authorized retrieval link.');
+    return;
+  }
+  const tab = view ? window.open('about:blank', '_blank') : null;
+  if (view && !tab) {
+    toast.error('Allow pop-ups to view the receipt.');
+    return;
+  }
+  if (tab) tab.opener = null;
   try {
-    const objectUrl = URL.createObjectURL(await apiRequest<Blob>(url.slice('/api/v1'.length), {}, 'blob'));
-    const link = document.createElement('a'); link.href = objectUrl; link.download = 'receipt'; link.click();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-  } catch (error) { toast.error(error instanceof Error ? error.message : 'Receipt unavailable'); }
+    const blob = await apiRequest<Blob>(url.slice('/api/v1'.length), {}, 'blob');
+    const extension = receiptExtensions[blob.type];
+    if (tab && !extension) throw new Error('This receipt file can only be downloaded.');
+    const objectUrl = URL.createObjectURL(blob);
+    if (tab) {
+      tab.location.replace(objectUrl);
+      const timer = window.setInterval(() => {
+        if (!tab.closed) return;
+        window.clearInterval(timer);
+        URL.revokeObjectURL(objectUrl);
+      }, 1000);
+    } else {
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = extension ? `receipt.${extension}` : 'receipt';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+  } catch (error) {
+    tab?.close();
+    toast.error(error instanceof Error ? error.message : 'Receipt unavailable');
+  }
 }
 
 export default function Subscriptions() {
   const { user } = useAuth();
-  const role = user?.role?.toLowerCase() ?? 'employee';
+  const canAccessReceipts = user?.role === 'CEO' || user?.role === 'MANAGER';
 
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [uploadingReceipt, setUploadingReceipt] = useState<string | null>(null);
+
+  const attachReceipt = async (id: string, file: File) => {
+    setUploadingReceipt(id);
+    try {
+      const { receiptUrl } = await api.attachSubscriptionReceipt(id, file);
+      setSubs(current => current.map(sub => sub.id === id ? { ...sub, receiptUrl } : sub));
+      toast.success('Receipt attached.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Receipt upload failed');
+    } finally {
+      setUploadingReceipt(null);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -338,13 +387,27 @@ export default function Subscriptions() {
                         </span>
                       </td>
                       <td className="px-5 py-3.5">
-                        {sub.receiptUrl ? (
-                          <button type="button" onClick={() => downloadReceipt(sub.receiptUrl!)}
-                            className="inline-flex items-center gap-1 text-[#001f5b] font-bold hover:underline text-xs"
-                          >
-                            <span>Receipt</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </button>
+                        {canAccessReceipts && sub.receiptUrl ? (
+                          <div className="flex gap-3 text-xs font-bold text-[#001f5b]">
+                            <button type="button" className="hover:underline" aria-label={`View receipt for ${sub.name}`} onClick={() => openReceipt(sub.receiptUrl!, true)}>View</button>
+                            <button type="button" className="hover:underline" aria-label={`Download receipt for ${sub.name}`} onClick={() => openReceipt(sub.receiptUrl!, false)}>Download</button>
+                          </div>
+                        ) : canAccessReceipts ? (
+                          <label className="inline-block cursor-pointer text-xs font-bold text-[#001f5b] hover:underline focus-within:ring-2">
+                            {uploadingReceipt === sub.id ? 'Uploading…' : 'Add receipt'}
+                            <input
+                              type="file"
+                              className="sr-only"
+                              aria-label={`Add receipt for ${sub.name}`}
+                              accept={subscriptionReceiptAccept}
+                              disabled={uploadingReceipt !== null}
+                              onChange={event => {
+                                const file = event.currentTarget.files?.[0];
+                                event.currentTarget.value = '';
+                                if (file) void attachReceipt(sub.id, file);
+                              }}
+                            />
+                          </label>
                         ) : (
                           <span className="text-xs text-slate-400">-</span>
                         )}
