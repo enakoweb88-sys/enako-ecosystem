@@ -30,6 +30,7 @@ type Subscription = {
   startDate: string;
   nextBilling: string;
   department?: string;
+  addedById?: string;
   receiptUrl?: string;
 };
 
@@ -79,12 +80,29 @@ async function openReceipt(url: string, view: boolean) {
 
 export default function Subscriptions() {
   const { user } = useAuth();
-  const canAccessReceipts = user?.role === 'CEO' || user?.role === 'MANAGER';
+  const canManageSubscriptions = user?.role === 'CEO' || user?.role === 'MANAGER';
+  const isCto = user?.role === 'CTO';
+  const canAccessReceipts = canManageSubscriptions || isCto;
 
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [uploadingReceipt, setUploadingReceipt] = useState<string | null>(null);
+  const [deletingSubscription, setDeletingSubscription] = useState<string | null>(null);
+
+  const deleteSubscription = async (sub: Subscription) => {
+    if (!window.confirm(`Delete the subscription for ${sub.name}? This cannot be undone.`)) return;
+    setDeletingSubscription(sub.id);
+    try {
+      await api.deleteSubscription(sub.id);
+      setSubs(current => current.filter(item => item.id !== sub.id));
+      toast.success('Subscription deleted.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Subscription could not be deleted');
+    } finally {
+      setDeletingSubscription(null);
+    }
+  };
 
   const attachReceipt = async (id: string, file: File) => {
     setUploadingReceipt(id);
@@ -392,7 +410,7 @@ export default function Subscriptions() {
                             <button type="button" className="hover:underline" aria-label={`View receipt for ${sub.name}`} onClick={() => openReceipt(sub.receiptUrl!, true)}>View</button>
                             <button type="button" className="hover:underline" aria-label={`Download receipt for ${sub.name}`} onClick={() => openReceipt(sub.receiptUrl!, false)}>Download</button>
                           </div>
-                        ) : canAccessReceipts ? (
+                        ) : canManageSubscriptions ? (
                           <label className="inline-block cursor-pointer text-xs font-bold text-[#001f5b] hover:underline focus-within:ring-2">
                             {uploadingReceipt === sub.id ? 'Uploading…' : 'Add receipt'}
                             <input
@@ -431,16 +449,26 @@ export default function Subscriptions() {
                         </span>
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        {sub.status === 'Active' ? (
+                        {isCto && sub.addedById === user?.id ? (
+                          <button
+                            type="button"
+                            disabled={deletingSubscription !== null}
+                            onClick={() => void deleteSubscription(sub)}
+                            aria-label={`Delete subscription for ${sub.name}`}
+                            className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:underline disabled:opacity-50"
+                          >
+                            {deletingSubscription === sub.id ? 'Deleting…' : 'Delete'}
+                          </button>
+                        ) : canManageSubscriptions && sub.status === 'Active' ? (
                           <button
                             onClick={() => handleCancel(sub.id, sub.name)}
                             className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer"
                           >
                             Cancel
                           </button>
-                        ) : (
+                        ) : sub.status !== 'Active' ? (
                           <span className="text-[11px] text-slate-400">Terminated</span>
-                        )}
+                        ) : null}
                       </td>
                     </tr>
                   ))

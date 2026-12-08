@@ -311,7 +311,7 @@ export default function CreateSubscriptionPage() {
             className="block w-full rounded-lg border border-slate-200 p-3 text-xs text-slate-700"
           />
           <p id="subscription-receipt-help" className="text-xs text-slate-500">
-            PDF, PNG, JPEG or WebP, up to 10 MB. Only managers and the CEO can view or download it.
+            PDF, PNG, JPEG or WebP, up to 10 MB. Only managers, the CEO and the CTO can view or download it.
           </p>
         </div>
 

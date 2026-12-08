@@ -24,4 +24,6 @@ export const subscriptionsApi = {
     }, 'json', 60000),
   updateSubscription: (id: string, body: unknown) =>
     apiRequest<any>(`/subscriptions/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteSubscription: (id: string) =>
+    apiRequest<void>(`/subscriptions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };
