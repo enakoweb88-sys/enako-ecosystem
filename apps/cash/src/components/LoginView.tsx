@@ -13,7 +13,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
   const [loginRole, setLoginRole] = useState<'CEO' | 'COO' | 'SENIOR' | 'COLLECTOR'>('CEO');
 
   // Credentials are intentionally blank. Never expose privileged credentials in the UI.
-  const [email, setEmail] = useState('ceo@enako.cm');
+  const [email, setEmail] = useState('ceo@enako.com');
   const [password, setPassword] = useState('');
 
   // Collector Credentials Defaults (Phone & PIN)
@@ -109,10 +109,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                   setLoginRole(val);
                   setErrorMsg(null);
                   if (val === 'CEO') {
-                    setEmail('ceo@enako.cm');
+                    setEmail('ceo@enako.com');
                     setPassword('');
                   } else if (val === 'COO') {
-                    setEmail('ceo@enako.com');
+                    setEmail('');
                     setPassword('');
                   } else {
                     setPhoneOrTerminal('');
@@ -143,7 +143,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder={loginRole === 'COO' ? 'ceo@enako.com' : 'ceo@enako.cm'}
+                      placeholder={loginRole === 'COO' ? 'Enter the separate COO email' : 'ceo@enako.com'}
                       className="block w-full h-12 pl-10 pr-3.5 border border-[#e5e5e5] bg-[#ffffff] text-[#1a1c1c] text-sm focus:border-[#0891b2] focus:outline-none focus:ring-1 focus:ring-[#0891b2]"
                     />
                   </div>
