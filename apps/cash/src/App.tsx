@@ -25,6 +25,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { SupportModal } from './components/SupportModal';
 import { ProfileModal } from './components/ProfileModal';
 import { StatusUpdateModal } from './components/StatusUpdateModal';
+import { CashOtcView } from './components/CashOtcView';
 import { 
   fetchRemoteCollections, 
   createRemoteCollection, 
@@ -49,10 +50,12 @@ import {
   canEditExistingRecords,
   canManageCollectors,
   hasOperationalAccess,
+  hasDailyTradeAccess,
 } from './utils/permissions';
 
 const VALID_VIEWS: ViewType[] = [
   'dashboard',
+  'daily-trades',
   'new-collection',
   'clients',
   'collectors',
@@ -86,6 +89,7 @@ export default function App() {
   // Profiles are server responses, never an offline credential database.
   const [accounts, setAccounts] = useState<UserAccount[]>([]);
   const [user, setUser] = useState<CollectorUser>(INITIAL_USER);
+  const cashLandingRedirected = useRef(false);
 
   // Current Screen / View (Persisted across page reloads via URL hash & localStorage)
   const [currentView, setCurrentView] = useState<ViewType>(getInitialView);
@@ -115,7 +119,10 @@ export default function App() {
 
   // Ensure field collectors stay within authorized views
   useEffect(() => {
-    if (!hasOperationalAccess(user) && !['dashboard', 'new-collection', 'history'].includes(currentView)) {
+    const allowed = hasOperationalAccess(user) ||
+      (user.cashLevel === 'operator' && ['dashboard', 'new-collection', 'history'].includes(currentView)) ||
+      (currentView === 'daily-trades' && hasDailyTradeAccess(user));
+    if (!allowed) {
       setCurrentView('dashboard');
     }
   }, [user, currentView]);
@@ -183,7 +190,7 @@ export default function App() {
 
   // Load manually registered clients from the shared database on every device.
   useEffect(() => {
-    if (!user.isLoggedIn) return;
+    if (!user.isLoggedIn || !['operator', 'administrator', 'ceo', 'coo'].includes(user.cashLevel || '')) return;
     fetchRemoteClients().then(async (remoteClients) => {
       setClients((previous) => {
         const merged = [...previous];
@@ -274,7 +281,12 @@ export default function App() {
   };
 
   const acceptProfile = (profile: CashProfile) => {
-    setUser({ id: profile.id, name: profile.name, email: profile.email, terminalId: profile.terminalId, branch: profile.branch, cashLevel: profile.cashLevel, role: profile.cashLevel === 'administrator' ? 'Cash Administrator' : 'Field Cash Collector', avatarLetter: profile.name[0]?.toUpperCase() || 'C', isLoggedIn: true });
+    const roles: Record<CashProfile['cashLevel'], string> = { administrator: 'Cash Administrator', ceo: 'Chief Executive Officer', coo: 'Chief Operating Officer', operations: 'Operations Officer', accountant: 'Accountant', operator: 'Field Cash Collector' };
+    setUser({ id: profile.id, name: profile.name, email: profile.email, terminalId: profile.terminalId, branch: profile.branch, cashLevel: profile.cashLevel, role: roles[profile.cashLevel], avatarLetter: profile.name[0]?.toUpperCase() || 'C', isLoggedIn: true });
+    if (!cashLandingRedirected.current && ['administrator', 'ceo', 'coo', 'operations', 'accountant'].includes(profile.cashLevel)) {
+      setCurrentView('daily-trades');
+      cashLandingRedirected.current = true;
+    }
   };
 
   const handleLogin = async (credentials: { emailOrPhone: string; password?: string; role?: string; remember: boolean }): Promise<{ success: boolean; error?: string }> => {
@@ -331,6 +343,7 @@ export default function App() {
       window.history.replaceState(null, '', window.location.pathname);
     }
     setCurrentView('dashboard');
+    cashLandingRedirected.current = false;
     setToastMessage({ text: 'Signed out of terminal successfully.', type: 'info' });
   }, []);
 
@@ -363,8 +376,8 @@ export default function App() {
       ...data,
       id: newId,
       syncState: 'pending',
-      status: user.cashLevel === 'administrator' ? data.status : 'PENDING',
-      assignedCollectorId: user.cashLevel === 'administrator' ? (data.assignedCollectorId || user.id) : user.id,
+      status: ['administrator', 'ceo', 'coo'].includes(user.cashLevel || '') ? data.status : 'PENDING',
+      assignedCollectorId: ['administrator', 'ceo', 'coo'].includes(user.cashLevel || '') ? (data.assignedCollectorId || user.id) : user.id,
     };
 
     const saved = await createRemoteCollection(newRecord);
@@ -400,7 +413,7 @@ export default function App() {
     } catch (err) {
       console.warn('Could not generate receipt PDF base64 for email:', err);
     }
-    if (user.cashLevel === 'administrator') void sendCollectionNotificationEmail(newRecord, recipientEmail, 'CREATED', pdfBase64);
+    if (['administrator', 'ceo', 'coo'].includes(user.cashLevel || '')) void sendCollectionNotificationEmail(newRecord, recipientEmail, 'CREATED', pdfBase64);
 
     showToast('Collection saved. Receipt delivery is tracked separately.', 'success');
     setActiveReceipt(newRecord);
@@ -513,7 +526,7 @@ export default function App() {
       } catch (err) {
         console.warn('Could not generate settlement receipt PDF base64 for email:', err);
       }
-      if (user.cashLevel === 'administrator') void sendCollectionNotificationEmail(updatedCol, recipientEmail, 'COMPLETED', pdfBase64);
+      if (['administrator', 'ceo', 'coo'].includes(user.cashLevel || '')) void sendCollectionNotificationEmail(updatedCol, recipientEmail, 'COMPLETED', pdfBase64);
 
       if (existingCol) {
         setClients((prevClients) =>
@@ -644,6 +657,9 @@ export default function App() {
 
         {/* Active Page View */}
         <main className="flex-1 p-3 sm:p-6 lg:p-10 overflow-y-auto min-w-0">
+          {currentView === 'daily-trades' && hasDailyTradeAccess(user) && (
+            <CashOtcView user={user} />
+          )}
           {currentView === 'dashboard' && (
             <DashboardView
               collections={collections}

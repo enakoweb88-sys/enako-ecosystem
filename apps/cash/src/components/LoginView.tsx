@@ -13,7 +13,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
   const [loginRole, setLoginRole] = useState<'CEO' | 'SENIOR' | 'COLLECTOR'>('CEO');
 
   // Credentials are intentionally blank. Never expose privileged credentials in the UI.
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState('ceo@enako.cm');
   const [password, setPassword] = useState('');
 
   // Collector Credentials Defaults (Phone & PIN)
@@ -82,7 +82,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
               ENAKO Terminal Portal
             </h1>
             <p className="text-xs text-[#5f5e5e]">
-              Sign in to your administrative dashboard or collector terminal.
+              Sign in to your role-based OTC operations dashboard or collector terminal.
             </p>
           </div>
 
@@ -109,7 +109,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                   setLoginRole(val);
                   setErrorMsg(null);
                   if (val === 'CEO') {
-                    setEmail('');
+                    setEmail('ceo@enako.cm');
                     setPassword('');
                   } else {
                     setPhoneOrTerminal('');
@@ -118,7 +118,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                 }}
                 className="block w-full h-12 px-3 border border-[#0891b2] bg-[#ecfeff] text-[#0891b2] text-xs font-bold uppercase focus:outline-none focus:ring-1 focus:ring-[#0891b2] cursor-pointer"
               >
-                <option value="CEO">CEO / Executive Manager</option>
+                <option value="CEO">CEO / COO Executive</option>
                 <option value="SENIOR">Senior Cash Officer</option>
                 <option value="COLLECTOR">Field Cash Collector</option>
               </select>
@@ -139,7 +139,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="ceo@enako.com"
+                      placeholder="ceo@enako.cm"
                       className="block w-full h-12 pl-10 pr-3.5 border border-[#e5e5e5] bg-[#ffffff] text-[#1a1c1c] text-sm focus:border-[#0891b2] focus:outline-none focus:ring-1 focus:ring-[#0891b2]"
                     />
                   </div>

@@ -1371,6 +1371,12 @@ model CashUser {
   updatedAt DateTime @updatedAt
   collections CashCollection[]
   sessions CashSession[]
+  otcTradesCreated CashOtcTrade[] @relation("CashOtcTradeCreator")
+  otcTradesVerified CashOtcTrade[] @relation("CashOtcTradeVerifier")
+  otcPaymentsCreated CashOtcPayment[] @relation("CashOtcPaymentCreator")
+  otcPaymentsVerified CashOtcPayment[] @relation("CashOtcPaymentVerifier")
+  otcAuditEvents CashOtcAuditEvent[]
+  otcDailyCloses CashOtcDailyClose[]
   @@map("cash_users")
 }
 model CashSession {
@@ -1462,10 +1468,93 @@ model CashDocument {
   scanStatus String @default("PENDING")
   createdAt DateTime @default(now())
   expiresAt DateTime?
+  otcPayment CashOtcPayment?
   @@index([ownerId, scope])
   @@index([scope, parentId])
   @@index([expiresAt])
   @@map("cash_documents")
+}
+
+model CashOtcTrade {
+  id String @id @default(uuid())
+  reference String @unique
+  tradeDate DateTime
+  tradeType String
+  counterparty String
+  asset String
+  volume Decimal @db.Decimal(24, 8)
+  rateXaf Decimal @db.Decimal(20, 4)
+  totalXaf Decimal @db.Decimal(22, 2)
+  notes String?
+  verificationStatus String @default("UNVERIFIED")
+  verifiedById String?
+  verifiedBy CashUser? @relation("CashOtcTradeVerifier", fields: [verifiedById], references: [id], onDelete: Restrict)
+  verifiedAt DateTime?
+  createdById String
+  createdBy CashUser @relation("CashOtcTradeCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  payments CashOtcPayment[]
+  voidedAt DateTime?
+  voidedById String?
+  voidReason String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([tradeDate, voidedAt])
+  @@index([createdById, tradeDate])
+  @@map("cash_otc_trades")
+}
+
+model CashOtcPayment {
+  id String @id @default(uuid())
+  reference String @unique
+  tradeId String
+  trade CashOtcTrade @relation(fields: [tradeId], references: [id], onDelete: Restrict)
+  direction String
+  amountXaf Decimal @db.Decimal(22, 2)
+  method String
+  transactionReference String?
+  receiptDocumentId String? @unique
+  receiptDocument CashDocument? @relation(fields: [receiptDocumentId], references: [id], onDelete: Restrict)
+  paidAt DateTime
+  createdById String
+  createdBy CashUser @relation("CashOtcPaymentCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  verificationStatus String @default("UNVERIFIED")
+  verifiedById String?
+  verifiedBy CashUser? @relation("CashOtcPaymentVerifier", fields: [verifiedById], references: [id], onDelete: Restrict)
+  verifiedAt DateTime?
+  voidedAt DateTime?
+  voidedById String?
+  voidReason String?
+  createdAt DateTime @default(now())
+  @@index([tradeId, paidAt])
+  @@index([paidAt, voidedAt])
+  @@map("cash_otc_payments")
+}
+
+model CashOtcAuditEvent {
+  id String @id @default(uuid())
+  actorId String
+  actor CashUser @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action String
+  entity String
+  entityId String
+  before Json?
+  after Json?
+  reason String?
+  createdAt DateTime @default(now())
+  @@index([entity, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("cash_otc_audit_events")
+}
+
+model CashOtcDailyClose {
+  id String @id @default(uuid())
+  businessDate DateTime @unique @db.Date
+  totals Json
+  closedById String
+  closedBy CashUser @relation(fields: [closedById], references: [id], onDelete: Restrict)
+  closedAt DateTime @default(now())
+  @@index([closedAt])
+  @@map("cash_otc_daily_closes")
 }
 
 model CashKycSubmission {

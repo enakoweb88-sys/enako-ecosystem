@@ -3,7 +3,7 @@
 const SITE_ORIGIN = "https://enakootc.com";
 const APPLICATION = "cash";
 const BACKEND_ORIGIN = 'https://backend-iw61.onrender.com';
-const CASH_ROUTES = new Set(['cash-auth', 'cash-collections', 'cash-transactions', 'cash-kyc']);
+const CASH_ROUTES = new Set(['cash-auth', 'cash-collections', 'cash-transactions', 'cash-kyc', 'cash-otc']);
 
 function failure(status, message) {
   return Response.json({ message }, { status, headers: { 'Cache-Control': 'private, no-store' } });

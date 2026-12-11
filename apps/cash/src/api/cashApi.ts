@@ -355,7 +355,8 @@ export async function settleRemoteTransaction(id: string, charges?: number): Pro
   return true;
 }
 
-export interface CashProfile { id: string; name: string; email: string; terminalId: string; branch: string; cashLevel: 'operator' | 'administrator' }
+export type CashLevel = 'operator' | 'administrator' | 'ceo' | 'coo' | 'operations' | 'accountant';
+export interface CashProfile { id: string; name: string; email: string; terminalId: string; branch: string; cashLevel: CashLevel }
 const CASH_TOKEN = 'enako_cash_session_v1';
 export const hasCashSession = () => Boolean(sessionStorage.getItem(CASH_TOKEN));
 export const clearCashSession = () => { sessionStorage.removeItem(CASH_TOKEN); sessionStorage.removeItem('enako_cash_os_session_v1'); sessionStorage.removeItem('enako_cash_os_refresh_v1'); };
@@ -368,7 +369,7 @@ export async function authenticatePortalUser(identifier: string, password: strin
     const res = await cashFetch(API_BASE_URL + '/cash-auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier, password }) });
     if (!res.ok) return { success: false, error: 'Invalid cash credentials, account not provisioned, or too many attempts.' };
     const data = await res.json();
-    if (!data.accessToken || !data.user || !['operator', 'administrator'].includes(data.user.cashLevel)) return { success: false, error: 'Invalid authentication response.' };
+    if (!data.accessToken || !data.user || !['operator', 'administrator', 'ceo', 'coo', 'operations', 'accountant'].includes(data.user.cashLevel)) return { success: false, error: 'Invalid authentication response.' };
     sessionStorage.setItem(CASH_TOKEN, data.accessToken);
     return { success: true, user: data.user };
   } catch { clearCashSession(); return { success: false, error: 'Unable to reach the authentication service.' }; }
@@ -573,6 +574,64 @@ export async function cashDocumentUrl(url: string) {
   const response = await cashFetch(target.href, { headers: cashHeaders(), cache: 'no-store' });
   if (!response.ok) throw new Error('Receipt could not be retrieved'); return URL.createObjectURL(await response.blob());
 }
+
+export interface CashOtcPayment {
+  id: string; reference: string; direction: 'RECEIVED' | 'PAID'; amountXaf: number; method: string;
+  transactionReference?: string | null; paidAt: string; verificationStatus: string; receiptUrl?: string | null;
+  verifiedBy?: { id: string; name: string } | null; createdBy?: { id: string; name: string } | null;
+  voidedAt?: string | null; voidReason?: string | null;
+}
+export interface CashOtcTrade {
+  id: string; reference: string; tradeDate: string; tradeType: 'BUY' | 'SELL'; counterparty: string; asset: string;
+  volume: number; rateXaf: number; totalXaf: number; paidXaf: number; outstandingXaf: number;
+  settlementStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'SETTLED'; verificationStatus: string; notes?: string | null;
+  createdBy?: { id: string; name: string } | null; verifiedBy?: { id: string; name: string } | null; payments: CashOtcPayment[];
+  voidedAt?: string | null; voidReason?: string | null;
+}
+export interface CashOtcDashboard {
+  businessDate: string; totalVolumeBought: number; totalVolumeSold: number; totalInflowXaf: number; totalOutflowXaf: number;
+  outstandingReceivableXaf: number; outstandingPayableXaf: number; unsettledTradeCount: number; unverifiedPaymentCount: number;
+  trades: CashOtcTrade[]; unsettledTrades: CashOtcTrade[]; lastUpdated: string;
+}
+
+async function cashOtcJson<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const response = await cashFetch(`${API_BASE_URL}/cash-otc${path}`, { method, headers: cashHeaders(), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || 'OTC operation could not be completed');
+  }
+  return response.json();
+}
+async function cashOtcMultipart<T>(path: string, form: FormData): Promise<T> {
+  const headers = new Headers(cashHeaders()); headers.delete('Content-Type');
+  const response = await cashFetch(`${API_BASE_URL}/cash-otc${path}`, { method: 'POST', headers, body: form });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.message || 'OTC record could not be saved');
+  }
+  return response.json();
+}
+export const fetchOtcDashboard = (date: string) => cashOtcJson<CashOtcDashboard>(`/dashboard?date=${encodeURIComponent(date)}`);
+export const fetchOtcTrend = (date: string) => cashOtcJson<Array<{ date: string; bought: number; sold: number }>>(`/trend?date=${encodeURIComponent(date)}`);
+export const fetchOtcTrades = (date: string) => cashOtcJson<{ items: CashOtcTrade[]; total: number }>(`/trades?date=${encodeURIComponent(date)}&limit=100`);
+export async function createOtcTrade(data: Record<string, string>, receipt?: File) {
+  const form = new FormData(); for (const [key, value] of Object.entries(data)) if (value !== '') form.append(key, value);
+  if (receipt) form.append('receipt', receipt);
+  return cashOtcMultipart<CashOtcTrade>('/trades', form);
+}
+export async function createOtcPayment(tradeId: string, data: Record<string, string>, receipt?: File) {
+  const form = new FormData(); for (const [key, value] of Object.entries(data)) if (value !== '') form.append(key, value);
+  if (receipt) form.append('receipt', receipt);
+  return cashOtcMultipart<CashOtcPayment>(`/trades/${encodeURIComponent(tradeId)}/payments`, form);
+}
+export const verifyOtcTrade = (id: string) => cashOtcJson(`/trades/${encodeURIComponent(id)}/verify`, 'POST', {});
+export const verifyOtcPayment = (id: string) => cashOtcJson(`/payments/${encodeURIComponent(id)}/verify`, 'POST', {});
+export const correctOtcTrade = (id: string, data: Record<string, unknown>) => cashOtcJson(`/trades/${encodeURIComponent(id)}`, 'PATCH', data);
+export const voidOtcTrade = (id: string, reason: string) => cashOtcJson(`/trades/${encodeURIComponent(id)}/void`, 'POST', { reason });
+export const voidOtcPayment = (id: string, reason: string) => cashOtcJson(`/payments/${encodeURIComponent(id)}/void`, 'POST', { reason });
+export const fetchOtcAuditTrail = (id: string) => cashOtcJson<any[]>(`/trades/${encodeURIComponent(id)}/audit`);
+export const closeOtcDay = (businessDate: string) => cashOtcJson<any>('/daily-close', 'POST', { businessDate });
+export const fetchOtcDailyCloses = () => cashOtcJson<any[]>('/daily-closes');
 
 export async function saveCollectionReceipt(id: string, dataUrl: string) {
   const blob = await (await cashFetch(dataUrl)).blob(), form = new FormData();

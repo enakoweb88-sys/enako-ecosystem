@@ -10,10 +10,11 @@ import {
   CreditCard,
   ShieldCheck,
   History,
-  TrendingUp
+  TrendingUp,
+  ArrowLeftRight
 } from 'lucide-react';
 import { ViewType, CollectorUser } from '../types';
-import { hasOperationalAccess } from '../utils/permissions';
+import { hasDailyTradeAccess, hasOperationalAccess } from '../utils/permissions';
 
 interface SidebarProps {
   currentView: ViewType;
@@ -81,8 +82,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   // Collectors see Dashboard, New Collection, and Collection History
   const navItems = hasFullOperationalAccess
-    ? allNavItems 
-    : allNavItems.filter((item) => ['dashboard', 'new-collection', 'history'].includes(item.id));
+    ? allNavItems
+    : user.cashLevel === 'operator'
+      ? allNavItems.filter((item) => ['dashboard', 'new-collection', 'history'].includes(item.id))
+      : [];
+  if (hasDailyTradeAccess(user)) navItems.unshift({ id: 'daily-trades' as ViewType, label: 'Daily Trades', icon: ArrowLeftRight });
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#2f3131] text-[#ffffff] select-none border-r border-[#e5e5e5]/10">

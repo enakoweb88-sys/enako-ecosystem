@@ -62,7 +62,7 @@ export class CashAuthService {
     return { accessToken, expiresIn: TTL_SECONDS, user: this.profile(user, cashLevel) };
   }
 
-  private profile(user: { id: string; email: string; fullName: string; branch: string; terminalId: string }, cashLevel: 'operator' | 'administrator') {
+  private profile(user: { id: string; email: string; fullName: string; branch: string; terminalId: string }, cashLevel: import('./cash-access').CashLevel) {
     return { id: user.id, name: user.fullName, email: user.email, terminalId: user.terminalId, branch: user.branch, cashLevel };
   }
 

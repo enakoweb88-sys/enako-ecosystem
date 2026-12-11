@@ -1,4 +1,4 @@
-export type ViewType = 'dashboard' | 'new-collection' | 'clients' | 'history' | 'transactions' | 'create-transaction' | 'update-rates' | 'kyc' | 'collectors';
+export type ViewType = 'dashboard' | 'daily-trades' | 'new-collection' | 'clients' | 'history' | 'transactions' | 'create-transaction' | 'update-rates' | 'kyc' | 'collectors';
 
 export type TransactionStatus = 'COMPLETE' | 'PENDING' | 'CANCELLED';
 
@@ -123,7 +123,7 @@ export interface CollectorUser {
   role?: string;
   avatarLetter: string;
   isLoggedIn: boolean;
-  cashLevel?: 'operator' | 'administrator';
+  cashLevel?: 'operator' | 'administrator' | 'ceo' | 'coo' | 'operations' | 'accountant';
 }
 
 export interface UserAccount {

@@ -1,9 +1,15 @@
 import { CollectorUser, Collection } from '../types';
 
-// Display helpers are based on server-granted cash access, never email/title.
-export const isCeoUser = (user?: CollectorUser) => user?.cashLevel === 'administrator';
-export const isSeniorCollector = (user?: CollectorUser) => user?.cashLevel === 'administrator';
-export const hasOperationalAccess = (user?: CollectorUser) => user?.cashLevel === 'administrator';
+// Display helpers are based on server-granted Cash access, never email/title.
+const executive = (user?: CollectorUser) => ['administrator', 'ceo', 'coo'].includes(user?.cashLevel || '');
+export const isCeoUser = (user?: CollectorUser) => ['administrator', 'ceo'].includes(user?.cashLevel || '');
+export const isSeniorCollector = (user?: CollectorUser) => executive(user);
+export const hasOperationalAccess = executive;
+export const hasDailyTradeAccess = (user?: CollectorUser) => ['administrator', 'ceo', 'coo', 'operations', 'accountant'].includes(user?.cashLevel || '');
+export const canRegisterDailyTrade = (user?: CollectorUser) => ['administrator', 'ceo', 'coo', 'operations'].includes(user?.cashLevel || '');
+export const canVerifyDailyTrade = (user?: CollectorUser) => ['administrator', 'ceo', 'coo', 'accountant'].includes(user?.cashLevel || '');
+export const canCorrectDailyTrade = executive;
+export const canCloseDailyTradeDay = executive;
 export const canManageCollectors = hasOperationalAccess;
 export const canConfigureSystem = hasOperationalAccess;
 export const canEditExistingRecords = hasOperationalAccess;
