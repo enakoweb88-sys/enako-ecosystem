@@ -1,4 +1,4 @@
-export type ViewType = 'dashboard' | 'daily-trades' | 'new-collection' | 'clients' | 'history' | 'transactions' | 'create-transaction' | 'update-rates' | 'kyc' | 'collectors';
+export type ViewType = 'dashboard' | 'daily-trades' | 'coo-dashboard' | 'new-collection' | 'clients' | 'history' | 'transactions' | 'create-transaction' | 'update-rates' | 'kyc' | 'collectors';
 
 export type TransactionStatus = 'COMPLETE' | 'PENDING' | 'CANCELLED';
 

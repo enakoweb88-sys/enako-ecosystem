@@ -130,7 +130,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser }> = ({ user }) => {
           <span className="mt-1 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-blue-700"><ArrowLeftRight className="h-6 w-6" /></span>
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">Cash · Operations</p>
-            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Daily Trades</h1>
+            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{user.cashLevel === 'coo' ? 'COO Dashboard' : 'Daily Trades'}</h1>
             <p className="mt-1 text-sm text-slate-500">Register each transaction as it happens and track every settlement.</p>
           </div>
         </div>

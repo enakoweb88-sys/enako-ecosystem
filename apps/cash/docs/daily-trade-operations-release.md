@@ -5,8 +5,8 @@ The OTC Cash application adds a role-gated Daily Trades dashboard with three con
 ## Roles and sign-in
 
 - Cash roles remain server grants keyed by immutable `CashUser.id` in `CASH_ACCESS_GRANTS`.
-- `ceo@enako.cm` is the requested CEO login identity. The account must already exist in `cash_users` and have its own password. The CEO role has the COO dashboard permissions, so the same email cannot create a second independent COO account. A separate COO login needs another email and Cash account.
-- `ceo`, `coo`, and the existing `administrator` role can view and manage all OTC trades, correct or void entries with a reason, verify records, view payment receipts, and close a business day.
+- `ceo@enako.cm` remains the CEO login. The separate COO login is `ceo@enako.com`; it must exist as its own Cash account with its own password and `coo` role grant. The CEO keeps the existing executive dashboard, while the COO lands on a separate COO Dashboard for OTC trades, settlements and reconciliation.
+- `ceo`, `coo`, and the existing `administrator` role can view and manage all OTC trades, correct or void entries with a reason, verify records, view payment receipts, and close a business day. The COO role has no access to the legacy CEO Cash pages or collections.
 - `operations` can register trades and payments and view records created by that account. `accountant` can view all records and receipts and verify trade/payment evidence. They cannot create or correct transactions.
 - The UI role is never an access grant. The backend checks the session's current account-ID grant on every request.
 - No default password is stored in source or generated for production. Set or reset account passwords through the approved Cash account provisioning process.
@@ -28,7 +28,7 @@ The OTC Cash application adds a role-gated Daily Trades dashboard with three con
 2. Deploy the backend change to the `backend` repository's configured branch after the migration is present.
 3. Publish `apps/cash/edge/access-proxy.mjs` to the existing `enako-cash-api-proxy` Worker. Its path allowlist now includes `cash-otc`.
 4. Deploy the Cash frontend to the existing `cash` site. It uses the same `https://enakootc.com/api/v1` API path and signed Cloudflare Access assertion.
-5. Confirm the CEO Cash account exists, has a known password, and its immutable account ID is granted as `ceo` (or retain its current `administrator` grant). Add a distinct COO account and email only if a separate COO sign-in is required. Keep passwords outside Git and source code.
+5. Confirm the CEO Cash account exists, has a known password, and its immutable account ID is granted as `ceo` (or retain its current `administrator` grant). Create the separate `ceo@enako.com` Cash account, grant its immutable account ID as `coo`, and set its password through the approved provisioning process. Keep passwords outside Git and source code.
 6. Confirm trade registration, partial and final settlement, private receipt viewing/downloading, verification, correction/void audit entries, and day-close snapshot from authorized accounts.
 
 The new tables use RLS, deny `PUBLIC`/browser roles, and grant table access only to the backend runtime database role. The application applies record and receipt authorization in its API layer.

@@ -51,11 +51,14 @@ import {
   canManageCollectors,
   hasOperationalAccess,
   hasDailyTradeAccess,
+  hasLegacyCashAccess,
+  isCooUser,
 } from './utils/permissions';
 
 const VALID_VIEWS: ViewType[] = [
   'dashboard',
   'daily-trades',
+  'coo-dashboard',
   'new-collection',
   'clients',
   'collectors',
@@ -119,11 +122,13 @@ export default function App() {
 
   // Ensure field collectors stay within authorized views
   useEffect(() => {
-    const allowed = hasOperationalAccess(user) ||
-      (user.cashLevel === 'operator' && ['dashboard', 'new-collection', 'history'].includes(currentView)) ||
-      (currentView === 'daily-trades' && hasDailyTradeAccess(user));
+    const allowed = currentView === 'coo-dashboard'
+      ? isCooUser(user)
+      : currentView === 'daily-trades'
+        ? hasDailyTradeAccess(user) && !isCooUser(user)
+        : hasOperationalAccess(user) || (user.cashLevel === 'operator' && ['dashboard', 'new-collection', 'history'].includes(currentView));
     if (!allowed) {
-      setCurrentView('dashboard');
+      setCurrentView(isCooUser(user) ? 'coo-dashboard' : hasDailyTradeAccess(user) && !hasOperationalAccess(user) ? 'daily-trades' : 'dashboard');
     }
   }, [user, currentView]);
 
@@ -149,7 +154,9 @@ export default function App() {
 
   // Guard restricted routes for Cash Collectors
   useEffect(() => {
-    if (user.isLoggedIn && !hasFullOperationalAccess) {
+    if (user.isLoggedIn && user.cashLevel === 'coo' && currentView !== 'coo-dashboard') {
+      setCurrentView('coo-dashboard');
+    } else if (user.isLoggedIn && !hasFullOperationalAccess) {
       if (['clients', 'collectors', 'transactions', 'create-transaction', 'update-rates', 'kyc'].includes(currentView)) {
         setCurrentView('dashboard');
       }
@@ -162,7 +169,7 @@ export default function App() {
   const collectionRefreshBusy = useRef(false);
   // Fetch an authoritative snapshot; records deleted on the server must leave the cache.
   useEffect(() => {
-    if (!user.isLoggedIn) return;
+    if (!user.isLoggedIn || !hasLegacyCashAccess(user)) return;
     let active = true;
     const refresh = async () => {
       if (collectionRefreshBusy.current) return;
@@ -178,7 +185,7 @@ export default function App() {
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener('focus', refresh);
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [user.isLoggedIn, user.id]);
+  }, [user.isLoggedIn, user.id, user.cashLevel]);
 
   // Only authorized administrators can list collector profiles.
   useEffect(() => {
@@ -190,7 +197,7 @@ export default function App() {
 
   // Load manually registered clients from the shared database on every device.
   useEffect(() => {
-    if (!user.isLoggedIn || !['operator', 'administrator', 'ceo', 'coo'].includes(user.cashLevel || '')) return;
+    if (!user.isLoggedIn || !hasLegacyCashAccess(user)) return;
     fetchRemoteClients().then(async (remoteClients) => {
       setClients((previous) => {
         const merged = [...previous];
@@ -203,7 +210,7 @@ export default function App() {
       });
 
     });
-  }, [user.isLoggedIn, user.id]);
+  }, [user.isLoggedIn, user.id, user.cashLevel]);
 
   // Auto-sync approved KYC submissions to Client Directory
   const syncApprovedKycToClients = useCallback(async () => {
@@ -284,7 +291,7 @@ export default function App() {
     const roles: Record<CashProfile['cashLevel'], string> = { administrator: 'Cash Administrator', ceo: 'Chief Executive Officer', coo: 'Chief Operating Officer', operations: 'Operations Officer', accountant: 'Accountant', operator: 'Field Cash Collector' };
     setUser({ id: profile.id, name: profile.name, email: profile.email, terminalId: profile.terminalId, branch: profile.branch, cashLevel: profile.cashLevel, role: roles[profile.cashLevel], avatarLetter: profile.name[0]?.toUpperCase() || 'C', isLoggedIn: true });
     if (!cashLandingRedirected.current && ['administrator', 'ceo', 'coo', 'operations', 'accountant'].includes(profile.cashLevel)) {
-      setCurrentView('daily-trades');
+      setCurrentView(profile.cashLevel === 'coo' ? 'coo-dashboard' : ['administrator', 'ceo'].includes(profile.cashLevel) ? 'dashboard' : 'daily-trades');
       cashLandingRedirected.current = true;
     }
   };
@@ -376,8 +383,8 @@ export default function App() {
       ...data,
       id: newId,
       syncState: 'pending',
-      status: ['administrator', 'ceo', 'coo'].includes(user.cashLevel || '') ? data.status : 'PENDING',
-      assignedCollectorId: ['administrator', 'ceo', 'coo'].includes(user.cashLevel || '') ? (data.assignedCollectorId || user.id) : user.id,
+      status: hasOperationalAccess(user) ? data.status : 'PENDING',
+      assignedCollectorId: hasOperationalAccess(user) ? (data.assignedCollectorId || user.id) : user.id,
     };
 
     const saved = await createRemoteCollection(newRecord);
@@ -413,7 +420,7 @@ export default function App() {
     } catch (err) {
       console.warn('Could not generate receipt PDF base64 for email:', err);
     }
-    if (['administrator', 'ceo', 'coo'].includes(user.cashLevel || '')) void sendCollectionNotificationEmail(newRecord, recipientEmail, 'CREATED', pdfBase64);
+    if (hasOperationalAccess(user)) void sendCollectionNotificationEmail(newRecord, recipientEmail, 'CREATED', pdfBase64);
 
     showToast('Collection saved. Receipt delivery is tracked separately.', 'success');
     setActiveReceipt(newRecord);
@@ -526,7 +533,7 @@ export default function App() {
       } catch (err) {
         console.warn('Could not generate settlement receipt PDF base64 for email:', err);
       }
-      if (['administrator', 'ceo', 'coo'].includes(user.cashLevel || '')) void sendCollectionNotificationEmail(updatedCol, recipientEmail, 'COMPLETED', pdfBase64);
+      if (hasOperationalAccess(user)) void sendCollectionNotificationEmail(updatedCol, recipientEmail, 'COMPLETED', pdfBase64);
 
       if (existingCol) {
         setClients((prevClients) =>
@@ -657,7 +664,10 @@ export default function App() {
 
         {/* Active Page View */}
         <main className="flex-1 p-3 sm:p-6 lg:p-10 overflow-y-auto min-w-0">
-          {currentView === 'daily-trades' && hasDailyTradeAccess(user) && (
+          {currentView === 'daily-trades' && hasDailyTradeAccess(user) && !isCooUser(user) && (
+            <CashOtcView user={user} />
+          )}
+          {currentView === 'coo-dashboard' && isCooUser(user) && (
             <CashOtcView user={user} />
           )}
           {currentView === 'dashboard' && (

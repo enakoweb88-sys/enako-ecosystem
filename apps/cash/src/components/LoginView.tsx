@@ -10,7 +10,7 @@ interface LoginViewProps {
 
 export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, currentUser }) => {
   // Login Role: CEO / Executive Manager vs Field Cash Collector / Senior Cash Officer
-  const [loginRole, setLoginRole] = useState<'CEO' | 'SENIOR' | 'COLLECTOR'>('CEO');
+  const [loginRole, setLoginRole] = useState<'CEO' | 'COO' | 'SENIOR' | 'COLLECTOR'>('CEO');
 
   // Credentials are intentionally blank. Never expose privileged credentials in the UI.
   const [email, setEmail] = useState('ceo@enako.cm');
@@ -30,12 +30,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
     setIsLoading(true);
 
     setTimeout(async () => {
-      if (loginRole === 'CEO') {
+      if (loginRole === 'CEO' || loginRole === 'COO') {
         const trimmedEmail = email.trim().toLowerCase();
         const res = await onLogin({
           emailOrPhone: trimmedEmail,
           password,
-          role: 'CEO / Executive Manager',
+          role: loginRole === 'COO' ? 'Chief Operating Officer' : 'Chief Executive Officer',
           remember: true,
         });
         if (!res.success) {
@@ -105,11 +105,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                 id="login-role"
                 value={loginRole}
                 onChange={(e) => {
-                  const val = e.target.value as 'CEO' | 'SENIOR' | 'COLLECTOR';
+                  const val = e.target.value as 'CEO' | 'COO' | 'SENIOR' | 'COLLECTOR';
                   setLoginRole(val);
                   setErrorMsg(null);
                   if (val === 'CEO') {
                     setEmail('ceo@enako.cm');
+                    setPassword('');
+                  } else if (val === 'COO') {
+                    setEmail('ceo@enako.com');
                     setPassword('');
                   } else {
                     setPhoneOrTerminal('');
@@ -118,18 +121,19 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                 }}
                 className="block w-full h-12 px-3 border border-[#0891b2] bg-[#ecfeff] text-[#0891b2] text-xs font-bold uppercase focus:outline-none focus:ring-1 focus:ring-[#0891b2] cursor-pointer"
               >
-                <option value="CEO">CEO / COO Executive</option>
+                <option value="CEO">Chief Executive Officer</option>
+                <option value="COO">Chief Operating Officer</option>
                 <option value="SENIOR">Senior Cash Officer</option>
                 <option value="COLLECTOR">Field Cash Collector</option>
               </select>
             </div>
 
             {/* Fields for CEO / Executive Manager */}
-            {loginRole === 'CEO' ? (
+            {loginRole === 'CEO' || loginRole === 'COO' ? (
               <>
                 <div className="space-y-1.5">
                   <label htmlFor="email" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">
-                    CEO / Executive Email *
+                    {loginRole === 'COO' ? 'COO email' : 'CEO email'} *
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5f5e5e]" />
@@ -139,7 +143,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="ceo@enako.cm"
+                      placeholder={loginRole === 'COO' ? 'ceo@enako.com' : 'ceo@enako.cm'}
                       className="block w-full h-12 pl-10 pr-3.5 border border-[#e5e5e5] bg-[#ffffff] text-[#1a1c1c] text-sm focus:border-[#0891b2] focus:outline-none focus:ring-1 focus:ring-[#0891b2]"
                     />
                   </div>
@@ -171,7 +175,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                 </div>
               </>
             ) : (
-              /* Fields for Cash Collector / Senior Cash Officer (Phone + PIN) */
+              /* Fields for Cash Collector / Senior Cash Officer (Phone + password) */
               <>
                 <div className="space-y-1.5">
                   <label htmlFor="phone-terminal" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">

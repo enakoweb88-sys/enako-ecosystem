@@ -14,7 +14,7 @@ import {
   ArrowLeftRight
 } from 'lucide-react';
 import { ViewType, CollectorUser } from '../types';
-import { hasDailyTradeAccess, hasOperationalAccess } from '../utils/permissions';
+import { hasDailyTradeAccess, hasOperationalAccess, isCooUser } from '../utils/permissions';
 
 interface SidebarProps {
   currentView: ViewType;
@@ -81,12 +81,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   // Collectors see Dashboard, New Collection, and Collection History
-  const navItems = hasFullOperationalAccess
-    ? allNavItems
-    : user.cashLevel === 'operator'
-      ? allNavItems.filter((item) => ['dashboard', 'new-collection', 'history'].includes(item.id))
-      : [];
-  if (hasDailyTradeAccess(user)) navItems.unshift({ id: 'daily-trades' as ViewType, label: 'Daily Trades', icon: ArrowLeftRight });
+  const navItems = isCooUser(user)
+    ? [{ id: 'coo-dashboard' as ViewType, label: 'COO Dashboard', icon: LayoutDashboard }]
+    : hasFullOperationalAccess
+      ? allNavItems
+      : user.cashLevel === 'operator'
+        ? allNavItems.filter((item) => ['dashboard', 'new-collection', 'history'].includes(item.id))
+        : [];
+  if (hasDailyTradeAccess(user) && !isCooUser(user)) navItems.unshift({ id: 'daily-trades' as ViewType, label: 'Daily Trades', icon: ArrowLeftRight });
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#2f3131] text-[#ffffff] select-none border-r border-[#e5e5e5]/10">
@@ -96,7 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <img src="/logo.svg" alt="Company Logo" className="w-10 h-10 object-contain bg-white/10 p-1 rounded-lg shrink-0 shadow-sm" />
           <div className="min-w-0">
             <h1 className="font-bold text-base tracking-tight text-white leading-tight truncate">
-              Collector Portal
+              {isCooUser(user) ? 'COO Portal' : 'Collector Portal'}
             </h1>
             <p className="text-[11px] font-bold tracking-wider text-[#c8c6c5] uppercase mt-0.5 truncate">
               Terminal ID: {user.terminalId}
