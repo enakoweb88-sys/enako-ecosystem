@@ -51,7 +51,8 @@ export class CashAuthService {
       await this.prisma.cashAuditLog.create({ data: { action: 'CASH_LOGIN_FAILED', entity: 'cash_session' } });
       throw new UnauthorizedException('Invalid cash credentials or access not provisioned');
     }
-    if (gatewayEmail && !matchesCashGatewayIdentity(user, gatewayEmail)) throw new UnauthorizedException('Gateway and application identities must match');
+    const grantedLevel = this.policy.resolve({ sub: user.id });
+    if (gatewayEmail && !matchesCashGatewayIdentity(user, gatewayEmail, grantedLevel)) throw new UnauthorizedException('Gateway and application identities must match');
     const cashLevel = this.policy.require({ sub: user.id }, 'session');
     const sid = randomUUID();
     const accessToken = await this.jwt.signAsync({ sub: user.id, sid, app: 'cash', v: user.passwordChangedAt?.getTime() ?? null }, { secret, algorithm: 'HS256', issuer: ISSUER, audience: AUDIENCE, expiresIn: TTL_SECONDS });
