@@ -112,7 +112,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                     setEmail('ceo@enako.com');
                     setPassword('');
                   } else if (val === 'COO') {
-                    setEmail('');
+                    setEmail('coo@enako.cm');
                     setPassword('');
                   } else {
                     setPhoneOrTerminal('');
@@ -143,7 +143,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder={loginRole === 'COO' ? 'Enter the separate COO email' : 'ceo@enako.com'}
+                      placeholder={loginRole === 'COO' ? 'coo@enako.cm' : 'ceo@enako.com'}
                       className="block w-full h-12 pl-10 pr-3.5 border border-[#e5e5e5] bg-[#ffffff] text-[#1a1c1c] text-sm focus:border-[#0891b2] focus:outline-none focus:ring-1 focus:ring-[#0891b2]"
                     />
                   </div>
