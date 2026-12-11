@@ -367,12 +367,22 @@ export async function authenticatePortalUser(identifier: string, password: strin
   clearCashSession();
   try {
     const res = await cashFetch(API_BASE_URL + '/cash-auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier, password }) });
-    if (!res.ok) return { success: false, error: 'Invalid cash credentials, account not provisioned, or too many attempts.' };
-    const data = await res.json();
-    if (!data.accessToken || !data.user || !['operator', 'administrator', 'ceo', 'coo', 'operations', 'accountant'].includes(data.user.cashLevel)) return { success: false, error: 'Invalid authentication response.' };
+    const contentType = res.headers.get('content-type') || '';
+    if (res.redirected || !contentType.toLowerCase().includes('json')) {
+      return { success: false, error: 'Cloudflare Access sign-in is required first. Open the site directly, complete Access sign-in, then reload and try Cash login again.' };
+    }
+    const data = await res.json().catch(() => null);
+    if (res.status === 401 && /secure sign-in required/i.test(data?.message || '')) {
+      return { success: false, error: 'Cloudflare Access sign-in is required first. Open the site directly, complete Access sign-in, then reload and try Cash login again.' };
+    }
+    if (res.status === 429) return { success: false, error: 'Too many sign-in attempts. Wait one minute before trying again.' };
+    if (res.status === 401) return { success: false, error: 'Cash login failed. Check the password and confirm this email has an active Cash account with a role grant.' };
+    if (res.status === 403) return { success: false, error: data?.message || 'Cloudflare Access identity does not match this Cash account.' };
+    if (!res.ok) return { success: false, error: data?.message || `Cash authentication failed (HTTP ${res.status}). Try again later.` };
+    if (!data?.accessToken || !data?.user || !['operator', 'administrator', 'ceo', 'coo', 'operations', 'accountant'].includes(data.user.cashLevel)) return { success: false, error: 'Invalid authentication response.' };
     sessionStorage.setItem(CASH_TOKEN, data.accessToken);
     return { success: true, user: data.user };
-  } catch { clearCashSession(); return { success: false, error: 'Unable to reach the authentication service.' }; }
+  } catch { clearCashSession(); return { success: false, error: 'Could not reach Cash authentication. Check your connection and Cloudflare Access sign-in, then reload the site.' }; }
 }
 export async function restoreCashSession(): Promise<CashProfile | null> {
   if (!hasCashSession()) return null;
