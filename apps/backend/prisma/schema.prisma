@@ -1371,6 +1371,7 @@ model CashUser {
   updatedAt DateTime @updatedAt
   collections CashCollection[]
   sessions CashSession[]
+  otpChallenges CashOtpChallenge[]
   otcTradesCreated CashOtcTrade[] @relation("CashOtcTradeCreator")
   otcTradesVerified CashOtcTrade[] @relation("CashOtcTradeVerifier")
   otcPaymentsCreated CashOtcPayment[] @relation("CashOtcPaymentCreator")
@@ -1378,6 +1379,17 @@ model CashUser {
   otcAuditEvents CashOtcAuditEvent[]
   otcDailyCloses CashOtcDailyClose[]
   @@map("cash_users")
+}
+model CashOtpChallenge {
+  id String @id @default(uuid())
+  cashUserId String
+  user CashUser @relation(fields: [cashUserId], references: [id], onDelete: Cascade)
+  codeHash String
+  expiresAt DateTime
+  attempts Int @default(0)
+  createdAt DateTime @default(now())
+  @@index([cashUserId, expiresAt])
+  @@map("cash_otp_challenges")
 }
 model CashSession {
   id String @id @default(uuid())

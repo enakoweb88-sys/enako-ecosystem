@@ -21,4 +21,7 @@ export class CashMailService {
   sendCollectionReceiptAlert(input: { toEmail: string; clientName: string; collectionId: string; amount: number; currency: string; collectorName: string; location: string; status: string }) {
     return this.send(input.toEmail, 'Cash collection ' + input.collectionId, ['Cash collection record', 'Reference: ' + input.collectionId, 'Client: ' + input.clientName, 'Amount: ' + input.amount + ' ' + input.currency, 'Status: ' + input.status, 'Collector: ' + input.collectorName, 'Location: ' + input.location].join('\n'));
   }
+  sendLoginCode(toEmail: string, code: string) {
+    return this.send(toEmail, 'Your ENAKO Cash sign-in code', `Your one-time ENAKO Cash sign-in code is ${code}. It expires in 10 minutes and can be used once. If you did not request it, ignore this message.`);
+  }
 }

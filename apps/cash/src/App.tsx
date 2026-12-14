@@ -40,7 +40,7 @@ import {
   createRemoteClient,
   createRemoteCollector,
   deleteRemoteCollector,
-  authenticatePortalUser, restoreCashSession, logoutCashSession, CashProfile
+  authenticatePortalUser, verifyCashLoginCode, restoreCashSession, logoutCashSession, CashProfile
 } from './api/cashApi';
 import { generateReceiptPdfBase64 } from './utils/exportUtils';
 import { beginCashSession, LAST_ACTIVITY_KEY, watchCashInactivity } from './utils/idleSession';
@@ -299,6 +299,16 @@ export default function App() {
   const handleLogin = async (credentials: { emailOrPhone: string; password?: string; role?: string; remember: boolean }): Promise<{ success: boolean; error?: string }> => {
     if (!credentials.password) return { success: false, error: 'Enter your password.' };
     const result = await authenticatePortalUser(credentials.emailOrPhone, credentials.password);
+    if (!result.success || !result.user) return { success: false, error: result.error };
+    setAccounts([]); setCollections([]); setClients([]);
+    acceptProfile(result.user);
+    beginCashSession();
+    showToast('Signed in to Cash Dashboard.', 'success');
+    return { success: true };
+  };
+
+  const handleOtpLogin = async (email: string, code: string): Promise<{ success: boolean; error?: string }> => {
+    const result = await verifyCashLoginCode(email, code);
     if (!result.success || !result.user) return { success: false, error: result.error };
     setAccounts([]); setCollections([]); setClients([]);
     acceptProfile(result.user);
@@ -591,6 +601,7 @@ export default function App() {
       <LoginView
         currentUser={user}
         onLogin={handleLogin}
+        onOtpLogin={handleOtpLogin}
         onSignUp={handleSignUp}
       />
     );

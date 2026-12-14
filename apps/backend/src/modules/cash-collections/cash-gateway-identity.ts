@@ -5,6 +5,6 @@ export function matchesCashGatewayIdentity(user: { id?: string; sub?: string; em
   const email = user.email.trim().toLowerCase();
   const gateway = gatewayEmail.trim().toLowerCase();
   return email === gateway || ((user.sub || user.id) === '851e4941-f32e-4aa5-8fcc-43c8414c7fad'
-    && email === 'ceo@enako.com' && gateway === 'enakocompanyltd@gmail.com') ||
+    && email === 'enakoweb88@gmail.com' && gateway === 'enakocompanyltd@gmail.com') ||
     (gateway === 'support@enako.cm' && ['administrator', 'ceo', 'coo'].includes(cashLevel || ''));
 }

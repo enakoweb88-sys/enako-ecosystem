@@ -384,6 +384,28 @@ export async function authenticatePortalUser(identifier: string, password: strin
     return { success: true, user: data.user };
   } catch { clearCashSession(); return { success: false, error: 'Could not reach Cash authentication. Check your connection and Cloudflare Access sign-in, then reload the site.' }; }
 }
+export async function requestCashLoginCode(email: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await cashFetch(API_BASE_URL + '/cash-auth/request-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    if (res.redirected || !(res.headers.get('content-type') || '').toLowerCase().includes('json')) return { success: false, error: 'Complete Cloudflare Access sign-in, reload the Cash site, and try again.' };
+    if (res.status === 429) return { success: false, error: 'Too many code requests. Wait one minute and try again.' };
+    if (!res.ok) return { success: false, error: 'Could not request a sign-in code. Try again later.' };
+    return { success: true };
+  } catch { return { success: false, error: 'Could not reach Cash authentication. Check Cloudflare Access and your connection.' }; }
+}
+export async function verifyCashLoginCode(email: string, code: string): Promise<{ success: boolean; user?: CashProfile; error?: string }> {
+  clearCashSession();
+  try {
+    const res = await cashFetch(API_BASE_URL + '/cash-auth/verify-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code }) });
+    if (res.redirected || !(res.headers.get('content-type') || '').toLowerCase().includes('json')) return { success: false, error: 'Complete Cloudflare Access sign-in, reload the Cash site, and try again.' };
+    const data = await res.json().catch(() => null);
+    if (res.status === 429) return { success: false, error: 'Too many verification attempts. Wait one minute and try again.' };
+    if (!res.ok) return { success: false, error: 'That sign-in code is invalid or expired. Request a new code and try again.' };
+    if (!data?.accessToken || !data?.user || !['operator', 'administrator', 'ceo', 'coo', 'operations', 'accountant'].includes(data.user.cashLevel)) return { success: false, error: 'Invalid authentication response.' };
+    sessionStorage.setItem(CASH_TOKEN, data.accessToken);
+    return { success: true, user: data.user };
+  } catch { clearCashSession(); return { success: false, error: 'Could not reach Cash authentication. Check Cloudflare Access and your connection.' }; }
+}
 export async function restoreCashSession(): Promise<CashProfile | null> {
   if (!hasCashSession()) return null;
   try {

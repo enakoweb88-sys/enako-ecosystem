@@ -1,11 +1,12 @@
 import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { createHash, randomBytes, randomUUID } from 'crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { CashAccessPolicy, CashPrincipal } from './cash-access';
 import { matchesCashGatewayIdentity } from './cash-gateway-identity';
+import { CashMailService } from './cash-mail.service';
 
 const ISSUER = 'enako-cash';
 const AUDIENCE = 'enako-cash-dashboard';
@@ -15,7 +16,7 @@ const DUMMY_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), 12);
 
 @Injectable()
 export class CashAuthService {
-  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly jwt: JwtService, private readonly policy: CashAccessPolicy) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService, private readonly jwt: JwtService, private readonly policy: CashAccessPolicy, private readonly mail: CashMailService) {}
 
   onModuleInit() {
     // An unused cash boundary stays disabled; provisioned cash must fail closed.
@@ -28,6 +29,59 @@ export class CashAuthService {
       throw new ServiceUnavailableException('Cash authentication is not configured');
     }
     return secret;
+  }
+
+  private otpDigest(userId: string, code: string) {
+    return createHmac('sha256', this.secret()).update(`cash-login-otp:${userId}:${code}`).digest('hex');
+  }
+
+  async requestLoginCode(email: string, gatewayEmail?: string) {
+    if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return { success: true };
+    const normalized = email.trim().toLowerCase();
+    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: normalized, mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, email: true } });
+    const level = account && this.policy.resolve({ sub: account.id });
+    if (!account || !level || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) return { success: true };
+
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await this.prisma.$transaction(async tx => {
+      await tx.cashOtpChallenge.deleteMany({ where: { cashUserId: account.id } });
+      await tx.cashOtpChallenge.create({ data: { cashUserId: account.id, codeHash: this.otpDigest(account.id, code), expiresAt } });
+      await tx.cashAuditLog.create({ data: { actorId: account.id, action: 'CASH_OTP_REQUESTED', entity: 'cash_session' } });
+    });
+    try { await this.mail.sendLoginCode(account.email, code); }
+    catch (error) {
+      await this.prisma.cashOtpChallenge.deleteMany({ where: { cashUserId: account.id } });
+      throw error;
+    }
+    return { success: true };
+  }
+
+  async verifyLoginCode(email: string, code: string, gatewayEmail?: string) {
+    if (typeof email !== 'string' || typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new UnauthorizedException('Invalid or expired sign-in code');
+    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: email.trim().toLowerCase(), mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, email: true, fullName: true, terminalId: true, branch: true, passwordChangedAt: true } });
+    const level = account && this.policy.resolve({ sub: account.id });
+    if (!account || !level || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) throw new UnauthorizedException('Invalid or expired sign-in code');
+    const challenge = await this.prisma.cashOtpChallenge.findFirst({ where: { cashUserId: account.id, expiresAt: { gt: new Date() }, attempts: { lt: 5 } }, orderBy: { createdAt: 'desc' } });
+    if (!challenge) throw new UnauthorizedException('Invalid or expired sign-in code');
+    const supplied = Buffer.from(this.otpDigest(account.id, code), 'hex');
+    const expected = Buffer.from(challenge.codeHash, 'hex');
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      await this.prisma.cashOtpChallenge.updateMany({ where: { id: challenge.id, attempts: { lt: 5 } }, data: { attempts: { increment: 1 } } });
+      throw new UnauthorizedException('Invalid or expired sign-in code');
+    }
+
+    const sid = randomUUID();
+    const accessToken = await this.jwt.signAsync({ sub: account.id, sid, app: 'cash', v: account.passwordChangedAt?.getTime() ?? null }, { secret: this.secret(), algorithm: 'HS256', issuer: ISSUER, audience: AUDIENCE, expiresIn: TTL_SECONDS });
+    const consumed = await this.prisma.$transaction(async tx => {
+      const removed = await tx.cashOtpChallenge.deleteMany({ where: { id: challenge.id, codeHash: challenge.codeHash, attempts: { lt: 5 }, expiresAt: { gt: new Date() } } });
+      if (removed.count !== 1) return false;
+      await tx.cashSession.create({ data: { id: sid, cashUserId: account.id, tokenHash: digest(accessToken), expiresAt: new Date(Date.now() + TTL_SECONDS * 1000) } });
+      await tx.cashAuditLog.create({ data: { actorId: account.id, action: 'CASH_OTP_LOGIN', entity: 'cash_session', entityId: sid } });
+      return true;
+    });
+    if (!consumed) throw new UnauthorizedException('Invalid or expired sign-in code');
+    return { accessToken, expiresIn: TTL_SECONDS, user: this.profile(account, level) };
   }
 
   async login(identifier: string, password: string, gatewayEmail?: string) {

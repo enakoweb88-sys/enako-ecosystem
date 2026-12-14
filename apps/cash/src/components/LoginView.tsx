@@ -1,24 +1,31 @@
 import React, { useState } from 'react';
 import { ShieldCheck, AlertCircle, Eye, EyeOff, Building, Phone, User, Mail, Lock, Key } from 'lucide-react';
 import { CollectorUser } from '../types';
+import { requestCashLoginCode } from '../api/cashApi';
 
 interface LoginViewProps {
   onLogin: (credentials: { emailOrPhone: string; password?: string; role?: string; remember: boolean }) => Promise<{ success: boolean; error?: string }>;
+  onOtpLogin: (email: string, code: string) => Promise<{ success: boolean; error?: string }>;
   onSignUp: (userData: { firstName: string; lastName: string; email: string; phone?: string; branch: string; role: string; password?: string }) => { success: boolean; error?: string };
   currentUser: CollectorUser;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, currentUser }) => {
+export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSignUp, currentUser }) => {
   // Login Role: CEO / Executive Manager vs Field Cash Collector / Senior Cash Officer
   const [loginRole, setLoginRole] = useState<'CEO' | 'COO' | 'SENIOR' | 'COLLECTOR'>('CEO');
 
   // Credentials are intentionally blank. Never expose privileged credentials in the UI.
-  const [email, setEmail] = useState('ceo@enako.com');
+  const [email, setEmail] = useState('enakoweb88@gmail.com');
   const [password, setPassword] = useState('');
 
   // Collector Credentials Defaults (Phone & PIN)
   const [phoneOrTerminal, setPhoneOrTerminal] = useState('');
   const [pinCode, setPinCode] = useState('');
+  const [otpMode, setOtpMode] = useState(false);
+  const [otpEmail, setOtpEmail] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -30,6 +37,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
     setIsLoading(true);
 
     setTimeout(async () => {
+      if (otpMode) {
+        const normalizedEmail = otpEmail.trim().toLowerCase();
+        if (!normalizedEmail) { setErrorMsg('Enter your Cash account email address.'); setIsLoading(false); return; }
+        if (!otpSent) {
+          const result = await requestCashLoginCode(normalizedEmail);
+          if (!result.success) setErrorMsg(result.error || 'Could not request a sign-in code.');
+          else { setOtpSent(true); setErrorMsg(null); setOtpNotice('If that email has an active Cash account, a one-time code has been sent. Check your inbox.'); }
+          setIsLoading(false);
+          return;
+        }
+        const result = await onOtpLogin(normalizedEmail, otpCode.trim());
+        if (!result.success) setErrorMsg(result.error || 'Invalid or expired sign-in code.');
+        setIsLoading(false);
+        return;
+      }
       if (loginRole === 'CEO' || loginRole === 'COO') {
         const trimmedEmail = email.trim().toLowerCase();
         const res = await onLogin({
@@ -93,9 +115,26 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
               <span>{errorMsg}</span>
             </div>
           )}
+          {otpNotice && <div role="status" className="p-3.5 bg-[#e6f5f3] border border-[#a6d9d3] text-[#075c58] text-xs rounded">{otpNotice}</div>}
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
+            {otpMode ? (
+              <>
+                <p className="text-sm text-[#5f5e5e]">Recover access with a one-time code sent to your Cash account email. Codes expire after 10 minutes.</p>
+                <div className="space-y-1.5">
+                  <label htmlFor="otp-email" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">Cash account email *</label>
+                  <input id="otp-email" type="email" required value={otpEmail} onChange={e => setOtpEmail(e.target.value)} disabled={otpSent} placeholder="name@example.com" className="block w-full h-12 px-3 border border-[#e5e5e5] bg-white text-sm focus:border-[#0891b2] focus:outline-none" />
+                </div>
+                {otpSent && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="otp-code" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">One-time code *</label>
+                    <input id="otp-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={otpCode} onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6-digit code" className="block w-full h-12 px-3 border border-[#e5e5e5] bg-white font-mono text-sm tracking-[0.3em] focus:border-[#0891b2] focus:outline-none" />
+                  </div>
+                )}
+              </>
+            ) : (
+            <>
             {/* Role Selection Dropdown */}
             <div className="space-y-1.5">
               <label htmlFor="login-role" className="block text-[11px] font-bold tracking-wider text-[#0891b2] uppercase">
@@ -109,7 +148,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                   setLoginRole(val);
                   setErrorMsg(null);
                   if (val === 'CEO') {
-                    setEmail('ceo@enako.com');
+                    setEmail('enakoweb88@gmail.com');
                     setPassword('');
                   } else if (val === 'COO') {
                     setEmail('coo@enako.cm');
@@ -143,7 +182,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder={loginRole === 'COO' ? 'coo@enako.cm' : 'ceo@enako.com'}
+                      placeholder={loginRole === 'COO' ? 'coo@enako.cm' : 'enakoweb88@gmail.com'}
                       className="block w-full h-12 pl-10 pr-3.5 border border-[#e5e5e5] bg-[#ffffff] text-[#1a1c1c] text-sm focus:border-[#0891b2] focus:outline-none focus:ring-1 focus:ring-[#0891b2]"
                     />
                   </div>
@@ -221,6 +260,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
                 </div>
               </>
             )}
+            </>
+            )}
 
             {/* Submit Button */}
             <button
@@ -231,10 +272,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onSignUp, current
               {isLoading ? (
                 <span>Authenticating...</span>
               ) : (
-                <span>Sign In to Terminal</span>
+                <span>{otpMode ? (otpSent ? 'Verify Code and Sign In' : 'Send One-Time Code') : 'Sign In to Terminal'}</span>
               )}
             </button>
           </form>
+          <button type="button" onClick={() => { setOtpMode(!otpMode); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); if (!otpMode) setOtpEmail(loginRole === 'CEO' || loginRole === 'COO' ? email : phoneOrTerminal.includes('@') ? phoneOrTerminal : ''); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">
+            {otpMode ? 'Back to password sign-in' : 'Forgot password? Sign in with a one-time email code'}
+          </button>
 
           {/* Footer Guarantee */}
           <div className="pt-4 border-t border-[#e5e5e5] flex items-center justify-center gap-2 text-[#5f5e5e] text-[11px]">

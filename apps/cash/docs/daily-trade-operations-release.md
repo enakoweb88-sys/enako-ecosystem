@@ -5,7 +5,7 @@ The OTC Cash application adds a role-gated Daily Trades dashboard with three con
 ## Roles and sign-in
 
 - Cash roles remain server grants keyed by immutable `CashUser.id` in `CASH_ACCESS_GRANTS`.
-- `ceo@enako.com` is the existing CEO Cash identity. The COO Cash login is `coo@enako.cm`, with its own account, password and `coo` role grant. The CEO keeps the existing executive dashboard, while the COO lands on a separate COO Dashboard for OTC trades, settlements and reconciliation.
+- `enakoweb88@gmail.com` is the CEO Cash login email. The COO Cash login is `coo@enako.cm`, with its own account, password and `coo` role grant. The CEO keeps the existing executive dashboard, while the COO lands on a separate COO Dashboard for OTC trades, settlements and reconciliation.
 - `support@enako.cm` is an approved Cloudflare Access identity for Cash accounts granted as `administrator`, `ceo`, or `coo`; it does not replace those accounts' Cash login emails or passwords. Add it to the Cloudflare Access Allow policy for the site and any more-specific API application.
 - `ceo`, `coo`, and the existing `administrator` role can view and manage all OTC trades, correct or void entries with a reason, verify records, view payment receipts, and close a business day. The COO role has no access to the legacy CEO Cash pages or collections.
 - `operations` can register trades and payments and view records created by that account. `accountant` can view all records and receipts and verify trade/payment evidence. They cannot create or correct transactions.
