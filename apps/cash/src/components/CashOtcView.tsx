@@ -15,6 +15,7 @@ import { canCloseDailyTradeDay, canCorrectDailyTrade, canRegisterDailyTrade, can
 type Tab = 'trades' | 'settlements' | 'reconciliation';
 type TradeTrend = { date: string; bought: number; sold: number };
 type ReceiptPreview = { url: string; mimeType: string; fileName: string };
+const OTC_ASSETS = ['USD', 'EUR', 'GBP', 'USDT', 'NGN', 'CNY'];
 const todayLocal = () => {
   const date = new Date();
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -25,7 +26,7 @@ const localDateTime = (value: string) => new Date(value).toLocaleString();
 const dateTimeInput = (value = new Date()) => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
-export const CashOtcView: React.FC<{ user: CollectorUser }> = ({ user }) => {
+export const CashOtcView: React.FC<{ user: CollectorUser; registerRequest?: { type: 'BUY' | 'SELL'; id: number } }> = ({ user, registerRequest }) => {
   const [date, setDate] = useState(todayLocal());
   const [dashboard, setDashboard] = useState<CashOtcDashboard | null>(null);
   const [trend, setTrend] = useState<TradeTrend[]>([]);
@@ -37,6 +38,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser }> = ({ user }) => {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [registerType, setRegisterType] = useState<'BUY' | 'SELL'>('SELL');
   const [paymentTarget, setPaymentTarget] = useState<CashOtcTrade | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<CashOtcTrade | null>(null);
   const [expandedTrade, setExpandedTrade] = useState<string | null>(null);
@@ -47,6 +49,13 @@ export const CashOtcView: React.FC<{ user: CollectorUser }> = ({ user }) => {
   const mayVerify = canVerifyDailyTrade(user);
   const mayCorrect = canCorrectDailyTrade(user);
   const mayClose = canCloseDailyTradeDay(user);
+
+  useEffect(() => {
+    if (!registerRequest || !mayCreate) return;
+    setRegisterType(registerRequest.type);
+    setError('');
+    setRegisterOpen(true);
+  }, [registerRequest, mayCreate]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -72,10 +81,10 @@ export const CashOtcView: React.FC<{ user: CollectorUser }> = ({ user }) => {
     return needle ? source.filter(trade => [trade.reference, trade.counterparty, trade.asset, trade.tradeType].some(value => value.toLowerCase().includes(needle))) : source;
   }, [dashboard, query, tab]);
 
-  const runAction = async (action: () => Promise<unknown>, message: string) => {
+  const runAction = async (action: () => Promise<unknown>, message: string): Promise<boolean> => {
     setBusy(true); setError(''); setNotice('');
-    try { await action(); setNotice(message); await refresh(); }
-    catch (err) { setError(err instanceof Error ? err.message : 'The operation could not be completed.'); }
+    try { await action(); setNotice(message); await refresh(); return true; }
+    catch (err) { setError(err instanceof Error ? err.message : 'The operation could not be completed.'); return false; }
     finally { setBusy(false); }
   };
 
@@ -141,7 +150,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser }> = ({ user }) => {
           </label>
           <button onClick={() => void refresh()} disabled={loading || busy} className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
           <button onClick={exportReport} disabled={!dashboard} className="flex h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-blue-800 disabled:opacity-50"><Download className="h-4 w-4" /> Export report</button>
-          {mayCreate && <button onClick={() => setRegisterOpen(true)} className="flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register new trade</button>}
+          {mayCreate && <button onClick={() => { setError(''); setRegisterOpen(true); }} className="flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register new trade</button>}
         </div>
       </header>
 
@@ -191,7 +200,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser }> = ({ user }) => {
                   <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Time / reference</th><th className="px-4 py-3">Client / partner</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Asset & volume</th><th className="px-4 py-3">Rate</th><th className="px-4 py-3">Total value</th><th className="px-4 py-3">Settlement</th><th className="px-4 py-3">Actions</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {loading && <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500"><LoaderCircle className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading daily trades…</td></tr>}
-                    {!loading && !trades.length && <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500">No trade records for {date}.</td></tr>}
+                    {!loading && !trades.length && <tr><td colSpan={8} className="px-4 py-10 text-center"><p className="text-sm font-semibold text-slate-700">{query.trim() ? 'No trades match your search.' : `No trade records for ${date}.`}</p>{mayCreate && !query.trim() && <div className="mt-3"><p className="text-sm text-slate-500">Record each OTC trade as it happens. ENAKO will calculate the total and outstanding balance.</p><button onClick={() => { setError(''); setRegisterOpen(true); }} className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register the first trade</button></div>}</td></tr>}
                     {!loading && trades.map(trade => <React.Fragment key={trade.id}>
                       <tr className="hover:bg-slate-50/80">
                         <td className="px-4 py-3"><div className="font-bold">{new Date(trade.tradeDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div><div className="mt-0.5 text-[11px] text-slate-400">{trade.reference}</div></td>
@@ -202,10 +211,10 @@ export const CashOtcView: React.FC<{ user: CollectorUser }> = ({ user }) => {
                         <td className="px-4 py-3 font-bold">{money(trade.totalXaf)}</td>
                         <td className="px-4 py-3"><SettlementBadge status={trade.settlementStatus} outstanding={trade.outstandingXaf} /></td>
                         <td className="px-4 py-3"><div className="flex items-center gap-1.5">
-                          {mayCreate && trade.outstandingXaf > 0 && <button title="Record another payment" onClick={() => setPaymentTarget(trade)} className="rounded-lg border border-blue-200 p-2 text-blue-700 hover:bg-blue-50"><Plus className="h-4 w-4" /></button>}
+                          {mayCreate && trade.outstandingXaf > 0 && <button title={`Record a payment against ${trade.reference}`} onClick={() => { setError(''); setPaymentTarget(trade); }} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-2.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-50"><Plus className="h-4 w-4" />Record payment</button>}
                           {mayVerify && trade.verificationStatus !== 'VERIFIED' && <button title="Verify trade" onClick={() => void runAction(() => verifyOtcTrade(trade.id), 'Trade verified.')} className="rounded-lg border border-emerald-200 p-2 text-emerald-700 hover:bg-emerald-50"><ShieldCheck className="h-4 w-4" /></button>}
                           <button title="Show audit trail" onClick={() => void openAudit(trade.id)} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100"><History className="h-4 w-4" /></button>
-                          {mayCorrect && <button title="Correct trade details" onClick={() => setCorrectionTarget(trade)} className="rounded-lg border border-amber-200 p-2 text-amber-700 hover:bg-amber-50"><FileText className="h-4 w-4" /></button>}
+                          {mayCorrect && <button title="Correct trade details" onClick={() => { setError(''); setCorrectionTarget(trade); }} className="rounded-lg border border-amber-200 p-2 text-amber-700 hover:bg-amber-50"><FileText className="h-4 w-4" /></button>}
                         </div></td>
                       </tr>
                       {expandedTrade === trade.id && <tr><td colSpan={8} className="bg-slate-50 px-4 py-4"><TradeDetails trade={trade} auditEvents={auditEvents} mayVerify={mayVerify} mayCorrect={mayCorrect} busy={busy} onVerifyPayment={id => void runAction(() => verifyOtcPayment(id), 'Payment evidence verified.')} onVoidPayment={async (id) => { const reason = window.prompt('Reason for voiding this payment (at least 10 characters):'); if (reason && reason.trim().length >= 10) await runAction(() => voidOtcPayment(id, reason.trim()), 'Payment voided with its audit history preserved.'); }} onReceipt={openReceipt} /></td></tr>}
@@ -241,17 +250,17 @@ export const CashOtcView: React.FC<{ user: CollectorUser }> = ({ user }) => {
         </aside>
       </div>
 
-      {registerOpen && <TradeForm busy={busy} onClose={() => setRegisterOpen(false)} onSave={async (data, receipt) => {
-        await runAction(() => createOtcTrade(data, receipt), 'Trade registered.'); setRegisterOpen(false);
+      {registerOpen && <TradeForm busy={busy} error={error} userName={user.name} initialType={registerType} onClose={() => setRegisterOpen(false)} onSave={async (data, receipt) => {
+        const saved = await runAction(() => createOtcTrade(data, receipt), 'Trade registered.'); if (saved) setRegisterOpen(false); return saved;
       }} />}
-      {paymentTarget && <PaymentForm trade={paymentTarget} busy={busy} onClose={() => setPaymentTarget(null)} onSave={async (data, receipt) => {
-        await runAction(() => createOtcPayment(paymentTarget.id, data, receipt), 'Payment recorded against its original trade.'); setPaymentTarget(null);
+      {paymentTarget && <PaymentForm trade={paymentTarget} busy={busy} error={error} onClose={() => setPaymentTarget(null)} onSave={async (data, receipt) => {
+        const saved = await runAction(() => createOtcPayment(paymentTarget.id, data, receipt), 'Payment recorded against its original trade.'); if (saved) setPaymentTarget(null); return saved;
       }} />}
-      {correctionTarget && <CorrectionForm trade={correctionTarget} busy={busy} onClose={() => setCorrectionTarget(null)} onSave={async data => {
-        await runAction(() => correctOtcTrade(correctionTarget.id, data), 'Trade correction saved to the audit trail.'); setCorrectionTarget(null);
+      {correctionTarget && <CorrectionForm trade={correctionTarget} busy={busy} error={error} onClose={() => setCorrectionTarget(null)} onSave={async data => {
+        const saved = await runAction(() => correctOtcTrade(correctionTarget.id, data), 'Trade correction saved to the audit trail.'); if (saved) setCorrectionTarget(null); return saved;
       }} onVoid={async () => {
         const reason = window.prompt('Reason for voiding this trade (at least 10 characters):');
-        if (reason && reason.trim().length >= 10) { await runAction(() => voidOtcTrade(correctionTarget.id, reason.trim()), 'Trade voided; its history is preserved.'); setCorrectionTarget(null); }
+        if (reason && reason.trim().length >= 10) { const saved = await runAction(() => voidOtcTrade(correctionTarget.id, reason.trim()), 'Trade voided; its history is preserved.'); if (saved) setCorrectionTarget(null); }
       }} />}
       {receiptPreview && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 p-3" role="dialog" aria-modal="true"><div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b px-4 py-3"><div className="flex items-center gap-2 font-bold"><FileText className="h-4 w-4 text-blue-700" />{receiptPreview.fileName}</div><button onClick={() => { URL.revokeObjectURL(receiptPreview.url); setReceiptPreview(null); }} className="rounded-lg p-2 hover:bg-slate-100" aria-label="Close"><X className="h-5 w-5" /></button></div><div className="min-h-[60vh] flex-1 bg-slate-100 p-3">{receiptPreview.mimeType.startsWith('image/') ? <img src={receiptPreview.url} alt="Payment receipt" className="mx-auto max-h-[76vh] max-w-full object-contain" /> : <iframe src={receiptPreview.url} title="Payment receipt PDF" className="h-[76vh] w-full rounded-lg bg-white" />}</div><div className="flex justify-end border-t p-3"><a href={receiptPreview.url} download={receiptPreview.fileName} className="flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white"><Download className="h-4 w-4" />Download receipt</a></div></div></div>}
     </section>
@@ -294,11 +303,17 @@ const Modal: React.FC<{ title: string; onClose: () => void; children: React.Reac
 const Field: React.FC<{ label: string; children: React.ReactNode; wide?: boolean }> = ({ label, children, wide }) => <label className={`block space-y-1.5 ${wide ? 'sm:col-span-2' : ''}`}><span className="text-xs font-bold text-slate-600">{label}</span>{children}</label>;
 const fieldClass = 'h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 
-const TradeForm: React.FC<{ busy: boolean; onClose: () => void; onSave: (data: Record<string, string>, receipt?: File) => Promise<void> }> = ({ busy, onClose, onSave }) => {
-  const [type, setType] = useState<'BUY' | 'SELL'>('SELL');
+const TradeForm: React.FC<{ busy: boolean; error: string; userName: string; initialType: 'BUY' | 'SELL'; onClose: () => void; onSave: (data: Record<string, string>, receipt?: File) => Promise<boolean> }> = ({ busy, error, userName, initialType, onClose, onSave }) => {
+  const [type, setType] = useState<'BUY' | 'SELL'>(initialType);
+  const [asset, setAsset] = useState('USDT');
   const [volume, setVolume] = useState(''); const [rate, setRate] = useState(''); const [initialPaid, setInitialPaid] = useState('0');
-  const total = Number(volume || 0) * Number(rate || 0);
-  const outstanding = Math.max(0, total - Number(initialPaid || 0));
+  const calculatedTotal = Number(volume || 0) * Number(rate || 0);
+  const total = Number.isFinite(calculatedTotal) ? Math.round((calculatedTotal + Number.EPSILON) * 100) / 100 : 0;
+  const firstPayment = Number(initialPaid || 0);
+  const outstanding = Math.round(Math.max(0, total - firstPayment) * 100) / 100;
+  const hasFirstPayment = firstPayment > 0;
+  const settlementLabel = total <= 0 ? 'Enter volume and rate' : outstanding === 0 ? 'Settled' : firstPayment === 0 ? 'Unpaid' : 'Partially paid';
+  useEffect(() => setType(initialType), [initialType]);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget);
     const data = Object.fromEntries([...form.entries()].filter(([key]) => key !== 'receipt').map(([key, value]) => [key, String(value)]));
@@ -306,50 +321,58 @@ const TradeForm: React.FC<{ busy: boolean; onClose: () => void; onSave: (data: R
   };
   return <Modal title="New trade registration" onClose={onClose}><form onSubmit={event => void submit(event)} className="space-y-5 p-5">
     <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-900"><b>Transaction reference</b><span className="ml-2">Auto-generated by ENAKO Cash when saved.</span></div>
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"><span className="text-slate-600">Registered by</span><span className="font-bold text-slate-900">{userName || 'Signed-in user'} · captured automatically</span></div>
+    {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">{error} Your entries are still here; correct the issue and save again.</div>}
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="Date and time"><input className={fieldClass} name="tradeDate" type="datetime-local" defaultValue={dateTimeInput()} /></Field>
       <Field label="Transaction type"><select className={fieldClass} name="tradeType" value={type} onChange={event => setType(event.target.value as 'BUY' | 'SELL')}><option value="BUY">BUY</option><option value="SELL">SELL</option></select></Field>
       <Field label="Client / counterparty"><input className={fieldClass} name="counterparty" required maxLength={200} placeholder="Client or business name" /></Field>
-      <Field label="Asset"><input className={fieldClass} name="asset" required maxLength={32} defaultValue="USDT" placeholder="USDT" /></Field>
+      <Field label="Asset"><select className={fieldClass} name="asset" required value={asset} onChange={event => setAsset(event.target.value)}>{OTC_ASSETS.map(code => <option key={code} value={code}>{code}</option>)}</select></Field>
       <Field label="Volume"><input className={fieldClass} name="volume" required type="number" min="0.00000001" step="0.00000001" value={volume} onChange={event => setVolume(event.target.value)} /></Field>
       <Field label="Rate (XAF)"><input className={fieldClass} name="rateXaf" required type="number" min="0.0001" step="0.0001" value={rate} onChange={event => setRate(event.target.value)} /></Field>
-      <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Total value (automatic)</p><p className="mt-1 font-extrabold">{money(total)}</p></div>
-      <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Outstanding after first payment</p><p className="mt-1 font-extrabold">{money(outstanding)}</p></div>
+      <div className="rounded-xl bg-blue-50 p-3"><p className="text-xs font-semibold text-blue-700">Total value · calculated automatically</p><p className="mt-1 text-lg font-extrabold text-blue-950">{money(total)}</p></div>
+      <div className="rounded-xl bg-amber-50 p-3"><p className="text-xs font-semibold text-amber-700">Balance after this payment</p><p className="mt-1 text-lg font-extrabold text-amber-950">{money(outstanding)}</p><p className="mt-1 text-xs font-semibold text-amber-800">{settlementLabel}</p></div>
     </div>
-    <div className="border-t border-slate-100 pt-4"><h3 className="mb-3 font-extrabold">Payment details <span className="text-xs font-medium text-slate-500">(optional)</span></h3><div className="grid gap-4 sm:grid-cols-2">
-      <Field label={type === 'SELL' ? 'Amount received (XAF)' : 'Amount paid (XAF)'}><input className={fieldClass} name="initialPaymentAmount" type="number" min="0" step="0.01" value={initialPaid} onChange={event => setInitialPaid(event.target.value)} /></Field>
-      <Field label="Payment method"><select className={fieldClass} name="initialPaymentMethod" defaultValue=""><option value="">Select method</option><option value="BANK_TRANSFER">Bank transfer</option><option value="MOBILE_MONEY">Mobile money</option><option value="CASH">Cash</option><option value="CRYPTO">Crypto</option><option value="OTHER">Other</option></select></Field>
-      <Field label="Payment reference"><input className={fieldClass} name="initialPaymentReference" maxLength={200} placeholder="Bank / transaction reference" /></Field>
-      <Field label="Payment date and time"><input className={fieldClass} name="initialPaymentDate" type="datetime-local" defaultValue={dateTimeInput()} /></Field>
-      <Field label="Receipt image or PDF" wide><input className={`${fieldClass} py-2`} name="receipt" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" /><span className="block text-[11px] text-slate-500">Private receipt access is limited by account role and record ownership.</span></Field>
+    <div className="border-t border-slate-100 pt-4"><h3 className="font-extrabold">Payment received or paid now <span className="text-xs font-medium text-slate-500">(optional)</span></h3><p className="mb-3 mt-1 text-xs text-slate-500">Any amount entered here is saved as a payment attached to this trade.</p><div className="grid gap-4 sm:grid-cols-2">
+      <Field label={type === 'SELL' ? 'Amount received (XAF)' : 'Amount paid (XAF)'}><input className={fieldClass} name="initialPaymentAmount" type="number" min="0" max={total > 0 ? total : undefined} step="0.01" value={initialPaid} onChange={event => setInitialPaid(event.target.value)} /></Field>
+      <Field label="Payment method"><select className={fieldClass} name="initialPaymentMethod" required={hasFirstPayment} disabled={!hasFirstPayment} defaultValue=""><option value="">{hasFirstPayment ? 'Select method' : 'Enter a payment amount first'}</option><option value="BANK_TRANSFER">Bank transfer</option><option value="MOBILE_MONEY">Mobile money</option><option value="CASH">Cash</option><option value="CRYPTO">Crypto</option><option value="OTHER">Other</option></select></Field>
+      <Field label="Payment reference"><input className={fieldClass} name="initialPaymentReference" maxLength={200} placeholder="Bank / transaction reference" disabled={!hasFirstPayment} /></Field>
+      <Field label="Payment date and time"><input className={fieldClass} name="initialPaymentDate" type="datetime-local" defaultValue={dateTimeInput()} disabled={!hasFirstPayment} /></Field>
+      <Field label="Receipt image or PDF" wide><input className={`${fieldClass} py-2`} name="receipt" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" disabled={!hasFirstPayment} /><span className="block text-[11px] text-slate-500">Attach evidence to an initial payment. It remains stored with the trade.</span></Field>
     </div></div>
     <Field label="Additional notes" wide><textarea className="min-h-20 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-blue-500" name="notes" maxLength={2000} placeholder="Optional trade details" /></Field>
     <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" onClick={onClose} className="rounded-lg border px-4 py-2.5 text-sm font-bold">Cancel</button><button disabled={busy} type="submit" className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save trade'}</button></div>
   </form></Modal>;
 };
 
-const PaymentForm: React.FC<{ trade: CashOtcTrade; busy: boolean; onClose: () => void; onSave: (data: Record<string, string>, receipt?: File) => Promise<void> }> = ({ trade, busy, onClose, onSave }) => {
+const PaymentForm: React.FC<{ trade: CashOtcTrade; busy: boolean; error: string; onClose: () => void; onSave: (data: Record<string, string>, receipt?: File) => Promise<boolean> }> = ({ trade, busy, error, onClose, onSave }) => {
+  const [amount, setAmount] = useState('');
+  const remaining = Math.round(Math.max(0, trade.outstandingXaf - Number(amount || 0)) * 100) / 100;
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget);
     const data = Object.fromEntries([...form.entries()].filter(([key]) => key !== 'receipt').map(([key, value]) => [key, String(value)]));
     const file = form.get('receipt'); await onSave(data, file instanceof File && file.size ? file : undefined);
   };
   return <Modal title="Record a payment" onClose={onClose}><form onSubmit={event => void submit(event)} className="space-y-4 p-5">
+    {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">{error} This trade is unchanged; correct the issue and try again.</div>}
     <div className="rounded-xl bg-slate-50 p-4 text-sm"><p className="font-extrabold">{trade.reference} · {trade.counterparty}</p><p className="mt-1 text-slate-600">{trade.tradeType === 'SELL' ? 'Money received from client' : 'Money paid to counterparty'} · {money(trade.outstandingXaf)} outstanding</p></div>
-    <div className="grid gap-4 sm:grid-cols-2"><Field label="Payment amount (XAF)"><input className={fieldClass} name="amountXaf" type="number" required min="0.01" max={trade.outstandingXaf} step="0.01" /></Field><Field label="Payment method"><select className={fieldClass} name="method" required defaultValue=""><option value="" disabled>Select method</option><option value="BANK_TRANSFER">Bank transfer</option><option value="MOBILE_MONEY">Mobile money</option><option value="CASH">Cash</option><option value="CRYPTO">Crypto</option><option value="OTHER">Other</option></select></Field><Field label="Payment date and time"><input className={fieldClass} type="datetime-local" name="paidAt" defaultValue={dateTimeInput()} /></Field><Field label="Payment reference"><input className={fieldClass} name="transactionReference" maxLength={200} /></Field><Field label="Receipt image or PDF" wide><input className={`${fieldClass} py-2`} type="file" name="receipt" accept="application/pdf,image/png,image/jpeg,image/webp" /></Field></div>
+    <div className="grid gap-4 sm:grid-cols-2"><Field label="Payment amount (XAF)"><input className={fieldClass} name="amountXaf" type="number" required min="0.01" max={trade.outstandingXaf} step="0.01" value={amount} onChange={event => setAmount(event.target.value)} /></Field><Field label="Payment method"><select className={fieldClass} name="method" required defaultValue=""><option value="" disabled>Select method</option><option value="BANK_TRANSFER">Bank transfer</option><option value="MOBILE_MONEY">Mobile money</option><option value="CASH">Cash</option><option value="CRYPTO">Crypto</option><option value="OTHER">Other</option></select></Field><Field label="Payment date and time"><input className={fieldClass} type="datetime-local" name="paidAt" defaultValue={dateTimeInput()} /></Field><Field label="Payment reference"><input className={fieldClass} name="transactionReference" maxLength={200} /></Field><Field label="Receipt image or PDF" wide><input className={`${fieldClass} py-2`} type="file" name="receipt" accept="application/pdf,image/png,image/jpeg,image/webp" /></Field></div>
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3"><span className="text-sm font-semibold text-amber-900">Balance remaining after payment</span><span className="text-base font-extrabold text-amber-950">{money(remaining)}</span></div>
+    <p className="text-xs text-slate-500">The payment and receipt are added to {trade.reference}; the original trade is not replaced. Your signed-in account and the time are recorded automatically.</p>
     <div className="flex justify-end gap-2 border-t pt-4"><button type="button" onClick={onClose} className="rounded-lg border px-4 py-2.5 text-sm font-bold">Cancel</button><button disabled={busy} className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save payment'}</button></div>
   </form></Modal>;
 };
 
-const CorrectionForm: React.FC<{ trade: CashOtcTrade; busy: boolean; onClose: () => void; onSave: (data: Record<string, unknown>) => Promise<void>; onVoid: () => void }> = ({ trade, busy, onClose, onSave, onVoid }) => {
+const CorrectionForm: React.FC<{ trade: CashOtcTrade; busy: boolean; error: string; onClose: () => void; onSave: (data: Record<string, unknown>) => Promise<boolean>; onVoid: () => void }> = ({ trade, busy, error, onClose, onSave, onVoid }) => {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget);
     const data: Record<string, unknown> = Object.fromEntries([...form.entries()].map(([key, value]) => [key, String(value)]));
     await onSave(data);
   };
   return <Modal title="Correct trade details" onClose={onClose}><form onSubmit={event => void submit(event)} className="space-y-4 p-5">
+    {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">{error} The original trade remains unchanged.</div>}
     <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Changes are recorded with your account, timestamp, original values, and correction reason.</div>
-    <div className="grid gap-4 sm:grid-cols-2"><Field label="Date and time"><input className={fieldClass} name="tradeDate" type="datetime-local" defaultValue={dateTimeInput(new Date(trade.tradeDate))} /></Field><Field label="Type"><select className={fieldClass} name="tradeType" defaultValue={trade.tradeType}><option value="BUY">BUY</option><option value="SELL">SELL</option></select></Field><Field label="Client / counterparty"><input className={fieldClass} name="counterparty" required defaultValue={trade.counterparty} /></Field><Field label="Asset"><input className={fieldClass} name="asset" required defaultValue={trade.asset} /></Field><Field label="Volume"><input className={fieldClass} name="volume" type="number" step="0.00000001" min="0.00000001" required defaultValue={trade.volume} /></Field><Field label="Rate (XAF)"><input className={fieldClass} name="rateXaf" type="number" step="0.0001" min="0.0001" required defaultValue={trade.rateXaf} /></Field><Field label="Notes" wide><textarea className="min-h-20 w-full rounded-lg border p-3 text-sm" name="notes" defaultValue={trade.notes || ''} /></Field><Field label="Reason for correction" wide><textarea className="min-h-20 w-full rounded-lg border border-amber-300 p-3 text-sm" name="reason" required minLength={10} maxLength={1000} /></Field></div>
+    <div className="grid gap-4 sm:grid-cols-2"><Field label="Date and time"><input className={fieldClass} name="tradeDate" type="datetime-local" defaultValue={dateTimeInput(new Date(trade.tradeDate))} /></Field><Field label="Type"><select className={fieldClass} name="tradeType" defaultValue={trade.tradeType}><option value="BUY">BUY</option><option value="SELL">SELL</option></select></Field><Field label="Client / counterparty"><input className={fieldClass} name="counterparty" required defaultValue={trade.counterparty} /></Field><Field label="Asset"><select className={fieldClass} name="asset" required defaultValue={trade.asset}>{!OTC_ASSETS.includes(trade.asset) && <option value={trade.asset}>{trade.asset} (existing)</option>}{OTC_ASSETS.map(code => <option key={code} value={code}>{code}</option>)}</select></Field><Field label="Volume"><input className={fieldClass} name="volume" type="number" step="0.00000001" min="0.00000001" required defaultValue={trade.volume} /></Field><Field label="Rate (XAF)"><input className={fieldClass} name="rateXaf" type="number" step="0.0001" min="0.0001" required defaultValue={trade.rateXaf} /></Field><Field label="Notes" wide><textarea className="min-h-20 w-full rounded-lg border p-3 text-sm" name="notes" defaultValue={trade.notes || ''} /></Field><Field label="Reason for correction" wide><textarea className="min-h-20 w-full rounded-lg border border-amber-300 p-3 text-sm" name="reason" required minLength={10} maxLength={1000} /></Field></div>
     <div className="flex flex-wrap justify-between gap-2 border-t pt-4"><button type="button" onClick={onVoid} className="flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2.5 text-sm font-bold text-rose-700"><Ban className="h-4 w-4" />Void trade</button><div className="flex gap-2"><button type="button" onClick={onClose} className="rounded-lg border px-4 py-2.5 text-sm font-bold">Cancel</button><button disabled={busy} className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save correction'}</button></div></div>
   </form></Modal>;
 };

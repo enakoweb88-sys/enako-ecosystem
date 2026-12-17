@@ -14,7 +14,7 @@ import {
   ArrowLeftRight
 } from 'lucide-react';
 import { ViewType, CollectorUser } from '../types';
-import { hasDailyTradeAccess, hasOperationalAccess, isCooUser } from '../utils/permissions';
+import { canRegisterDailyTrade, hasDailyTradeAccess, hasOperationalAccess, isCooUser } from '../utils/permissions';
 
 interface SidebarProps {
   currentView: ViewType;
@@ -22,6 +22,7 @@ interface SidebarProps {
   user: CollectorUser;
   onOpenSupport: () => void;
   onLogout: () => void;
+  onRegisterTrade: (type: 'BUY' | 'SELL') => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -32,6 +33,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   user,
   onOpenSupport,
   onLogout,
+  onRegisterTrade,
   mobileOpen = false,
   onCloseMobile,
 }) => {
@@ -140,6 +142,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
       </ul>
+
+      {hasDailyTradeAccess(user) && canRegisterDailyTrade(user) && (
+        <div className="mx-3 mt-4 rounded-xl border border-white/10 bg-black/15 p-3">
+          <p className="mb-2 px-1 text-[10px] font-extrabold uppercase tracking-widest text-[#c8c6c5]">Register OTC trade</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => { onRegisterTrade('BUY'); if (onCloseMobile) onCloseMobile(); }} className="rounded-lg bg-emerald-600 px-2 py-2.5 text-[11px] font-extrabold uppercase tracking-wide text-white hover:bg-emerald-500">+ Buy trade</button>
+            <button onClick={() => { onRegisterTrade('SELL'); if (onCloseMobile) onCloseMobile(); }} className="rounded-lg bg-cyan-700 px-2 py-2.5 text-[11px] font-extrabold uppercase tracking-wide text-white hover:bg-cyan-600">+ Sell trade</button>
+          </div>
+        </div>
+      )}
 
       {/* Bottom Actions & Utilities */}
       <div className="px-4 mt-auto flex flex-col gap-4 pb-6 pt-4 border-t border-[#474746]/30">

@@ -97,6 +97,11 @@ export default function App() {
   // Current Screen / View (Persisted across page reloads via URL hash & localStorage)
   const [currentView, setCurrentView] = useState<ViewType>(getInitialView);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [tradeRegistrationRequest, setTradeRegistrationRequest] = useState<{ type: 'BUY' | 'SELL'; id: number } | undefined>();
+  const requestTradeRegistration = (type: 'BUY' | 'SELL') => {
+    setCurrentView(isCooUser(user) ? 'coo-dashboard' : 'daily-trades');
+    setTradeRegistrationRequest({ type, id: Date.now() });
+  };
 
   // Sync currentView with localStorage and URL hash
   useEffect(() => {
@@ -619,6 +624,7 @@ export default function App() {
           setCurrentView(view);
         }}
         user={user}
+        onRegisterTrade={requestTradeRegistration}
         onOpenSupport={() => setIsSupportModalOpen(true)}
         onLogout={handleLogout}
         mobileOpen={mobileMenuOpen}
@@ -676,10 +682,10 @@ export default function App() {
         {/* Active Page View */}
         <main className="flex-1 p-3 sm:p-6 lg:p-10 overflow-y-auto min-w-0">
           {currentView === 'daily-trades' && hasDailyTradeAccess(user) && !isCooUser(user) && (
-            <CashOtcView user={user} />
+            <CashOtcView user={user} registerRequest={tradeRegistrationRequest} />
           )}
           {currentView === 'coo-dashboard' && isCooUser(user) && (
-            <CashOtcView user={user} />
+            <CashOtcView user={user} registerRequest={tradeRegistrationRequest} />
           )}
           {currentView === 'dashboard' && (
             <DashboardView
