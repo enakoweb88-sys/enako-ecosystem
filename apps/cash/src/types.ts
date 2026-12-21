@@ -92,6 +92,7 @@ export interface FxTransaction {
 
 export interface KycSubmission {
   id: string;
+  origin?: 'cash' | 'os';
   applicantName: string;
   applicantType: string;
   email?: string;

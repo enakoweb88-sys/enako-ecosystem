@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ShieldCheck, AlertCircle, Eye, EyeOff, Building, Phone, User, Mail, Lock, Key } from 'lucide-react';
 import { CollectorUser } from '../types';
-import { requestCashLoginCode } from '../api/cashApi';
+import { requestCashLoginCode, requestCashPasswordResetCode, resetCashPassword } from '../api/cashApi';
 
 interface LoginViewProps {
   onLogin: (credentials: { emailOrPhone: string; password?: string; role?: string; remember: boolean }) => Promise<{ success: boolean; error?: string }>;
@@ -22,10 +22,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
   const [phoneOrTerminal, setPhoneOrTerminal] = useState('');
   const [pinCode, setPinCode] = useState('');
   const [otpMode, setOtpMode] = useState(false);
+  const [passwordResetMode, setPasswordResetMode] = useState(false);
   const [otpEmail, setOtpEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [newPassword, setNewPassword] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -37,6 +39,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
     setIsLoading(true);
 
     setTimeout(async () => {
+      if (passwordResetMode) {
+        const normalizedEmail = otpEmail.trim().toLowerCase();
+        if (!normalizedEmail) { setErrorMsg('Enter the OTC Cash CEO account email.'); setIsLoading(false); return; }
+        if (!otpSent) {
+          const result = await requestCashPasswordResetCode(normalizedEmail);
+          if (!result.success) setErrorMsg(result.error || 'Could not request a password reset code.');
+          else { setOtpSent(true); setOtpNotice('If this is the active OTC Cash CEO email, a reset code has been sent. Check that inbox.'); }
+          setIsLoading(false); return;
+        }
+        const result = await resetCashPassword(normalizedEmail, otpCode.trim(), newPassword);
+        if (!result.success) setErrorMsg(result.error || 'Could not reset the Cash password.');
+        else { setPasswordResetMode(false); setOtpSent(false); setOtpCode(''); setNewPassword(''); setOtpNotice('OTC Cash password reset. Sign in with your new password.'); setEmail(normalizedEmail); setPassword(''); }
+        setIsLoading(false); return;
+      }
       if (otpMode) {
         const normalizedEmail = otpEmail.trim().toLowerCase();
         if (!normalizedEmail) { setErrorMsg('Enter your Cash account email address.'); setIsLoading(false); return; }
@@ -119,9 +135,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
-            {otpMode ? (
+            {(otpMode || passwordResetMode) ? (
               <>
-                <p className="text-sm text-[#5f5e5e]">Recover access with a one-time code sent to your Cash account email. Codes expire after 10 minutes.</p>
+                <p className="text-sm text-[#5f5e5e]">{passwordResetMode ? 'Reset the OTC Cash CEO password with a one-time code sent to that Cash account email. Codes expire after 10 minutes.' : 'Recover access with a one-time code sent to your Cash account email. Codes expire after 10 minutes.'}</p>
                 <div className="space-y-1.5">
                   <label htmlFor="otp-email" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">Cash account email *</label>
                   <input id="otp-email" type="email" required value={otpEmail} onChange={e => setOtpEmail(e.target.value)} disabled={otpSent} placeholder="name@example.com" className="block w-full h-12 px-3 border border-[#e5e5e5] bg-white text-sm focus:border-[#0891b2] focus:outline-none" />
@@ -132,6 +148,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
                     <input id="otp-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={otpCode} onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6-digit code" className="block w-full h-12 px-3 border border-[#e5e5e5] bg-white font-mono text-sm tracking-[0.3em] focus:border-[#0891b2] focus:outline-none" />
                   </div>
                 )}
+                {passwordResetMode && otpSent && <div className="space-y-1.5"><label htmlFor="new-cash-password" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">New password *</label><input id="new-cash-password" type="password" minLength={12} maxLength={72} autoComplete="new-password" required value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="At least 12 characters" className="block w-full h-12 px-3 border border-[#e5e5e5] bg-white text-sm focus:border-[#0891b2] focus:outline-none" /></div>}
               </>
             ) : (
             <>
@@ -272,13 +289,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
               {isLoading ? (
                 <span>Authenticating...</span>
               ) : (
-                <span>{otpMode ? (otpSent ? 'Verify Code and Sign In' : 'Send One-Time Code') : 'Sign In to Terminal'}</span>
+                <span>{passwordResetMode ? (otpSent ? 'Reset Cash Password' : 'Send Reset Code') : otpMode ? (otpSent ? 'Verify Code and Sign In' : 'Send One-Time Code') : 'Sign In to Terminal'}</span>
               )}
             </button>
           </form>
-          <button type="button" onClick={() => { setOtpMode(!otpMode); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); if (!otpMode) setOtpEmail(loginRole === 'CEO' || loginRole === 'COO' ? email : phoneOrTerminal.includes('@') ? phoneOrTerminal : ''); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">
-            {otpMode ? 'Back to password sign-in' : 'Forgot password? Sign in with a one-time email code'}
+          <button type="button" onClick={() => { setOtpMode(!otpMode); setPasswordResetMode(false); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); if (!otpMode) setOtpEmail(loginRole === 'CEO' || loginRole === 'COO' ? email : phoneOrTerminal.includes('@') ? phoneOrTerminal : ''); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">
+            {otpMode ? 'Back to password sign-in' : 'Sign in with a one-time email code'}
           </button>
+          {!otpMode && loginRole === 'CEO' && <button type="button" onClick={() => { setPasswordResetMode(true); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); setOtpEmail(email); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">Reset OTC Cash CEO password</button>}
+          {passwordResetMode && <button type="button" onClick={() => { setPasswordResetMode(false); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">Back to password sign-in</button>}
 
           {/* Footer Guarantee */}
           <div className="pt-4 border-t border-[#e5e5e5] flex items-center justify-center gap-2 text-[#5f5e5e] text-[11px]">

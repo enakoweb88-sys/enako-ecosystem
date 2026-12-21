@@ -19,7 +19,7 @@ function setup(fetch, location) {
   return { session, local, api: load('src/api/cashApi.ts') };
 }
 const profile = { id: 'fixture-collector', name: 'Fixture Collector', email: 'fixture@example.invalid', terminalId: 'TRM-FIXTURE', branch: 'Fixture', cashLevel: 'operator', osRole: 'EMPLOYEE' };
-const response = (ok, data) => ({ ok, json: async () => data });
+const response = (ok, data) => ({ ok, headers: { get: name => name.toLowerCase() === 'content-type' ? 'application/json' : null }, json: async () => data });
 
 test('cash login relies on server response and stores its credential only in sessionStorage', async () => {
   const calls=[]; const s=setup(async(url,options)=>{ calls.push({url,options});return response(true,{accessToken:'fixture-cash-token',user:profile}); });

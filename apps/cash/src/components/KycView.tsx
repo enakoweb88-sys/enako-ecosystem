@@ -298,8 +298,7 @@ export const KycView: React.FC<KycViewProps> = ({ user, onShowToast, onAutoCreat
           )}
         </div>
 
-        {/* Compliance Decision Form */}
-        <form onSubmit={handleReviewDecision} className="bg-white p-6 border border-[#0891b2]/40 shadow-xs space-y-4">
+        {selectedApplicant.origin === 'os' ? <div className="bg-slate-50 p-4 border border-slate-200 text-sm text-slate-700">This record is stored in the ENAKO OS database. Cash has read-only access to its details and documents; review decisions remain in ENAKO OS.</div> : <form onSubmit={handleReviewDecision} className="bg-white p-6 border border-[#0891b2]/40 shadow-xs space-y-4">
           <h4 className="text-xs font-bold text-[#1a1c1c] uppercase tracking-wider border-b border-[#e5e5e5] pb-2">
             Record Compliance Decision
           </h4>
@@ -360,7 +359,7 @@ export const KycView: React.FC<KycViewProps> = ({ user, onShowToast, onAutoCreat
               {submittingReview ? 'Saving Decision...' : 'Save Decision'}
             </button>
           </div>
-        </form>
+        </form>}
       </div>
     );
   }

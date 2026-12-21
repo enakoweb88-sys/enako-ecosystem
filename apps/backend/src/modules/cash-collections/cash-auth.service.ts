@@ -46,7 +46,7 @@ export class CashAuthService {
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
     await this.prisma.$transaction(async tx => {
       await tx.cashOtpChallenge.deleteMany({ where: { cashUserId: account.id } });
-      await tx.cashOtpChallenge.create({ data: { cashUserId: account.id, codeHash: this.otpDigest(account.id, code), expiresAt } });
+      await tx.cashOtpChallenge.create({ data: { cashUserId: account.id, purpose: 'login', codeHash: this.otpDigest(account.id, code), expiresAt } });
       await tx.cashAuditLog.create({ data: { actorId: account.id, action: 'CASH_OTP_REQUESTED', entity: 'cash_session' } });
     });
     try { await this.mail.sendLoginCode(account.email, code); }
@@ -57,12 +57,54 @@ export class CashAuthService {
     return { success: true };
   }
 
+  async requestPasswordResetCode(email: string, gatewayEmail?: string) {
+    if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return { success: true };
+    const normalized = email.trim().toLowerCase();
+    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: normalized, mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, email: true } });
+    const level = account && this.policy.resolve({ sub: account.id });
+    if (!account || level !== 'ceo' || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) return { success: true };
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    await this.prisma.$transaction(async tx => {
+      await tx.cashOtpChallenge.deleteMany({ where: { cashUserId: account.id } });
+      await tx.cashOtpChallenge.create({ data: { cashUserId: account.id, purpose: 'password_reset', codeHash: this.otpDigest(account.id, code), expiresAt: new Date(Date.now() + 10 * 60 * 1000) } });
+      await tx.cashAuditLog.create({ data: { actorId: account.id, action: 'CASH_PASSWORD_RESET_REQUESTED', entity: 'cash_user' } });
+    });
+    try { await this.mail.sendPasswordResetCode(account.email, code); }
+    catch (error) { await this.prisma.cashOtpChallenge.deleteMany({ where: { cashUserId: account.id, purpose: 'password_reset' } }); throw error; }
+    return { success: true };
+  }
+
+  async resetPassword(email: string, code: string, newPassword: string, gatewayEmail?: string) {
+    if (typeof email !== 'string' || typeof code !== 'string' || !/^\d{6}$/.test(code) || typeof newPassword !== 'string' || Buffer.byteLength(newPassword, 'utf8') > 72 || newPassword.length < 12) throw new UnauthorizedException('Invalid or expired reset code');
+    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: email.trim().toLowerCase(), mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, email: true } });
+    const level = account && this.policy.resolve({ sub: account.id });
+    if (!account || level !== 'ceo' || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) throw new UnauthorizedException('Invalid or expired reset code');
+    const challenge = await this.prisma.cashOtpChallenge.findFirst({ where: { cashUserId: account.id, purpose: 'password_reset', expiresAt: { gt: new Date() }, attempts: { lt: 5 } }, orderBy: { createdAt: 'desc' } });
+    if (!challenge) throw new UnauthorizedException('Invalid or expired reset code');
+    const supplied = Buffer.from(this.otpDigest(account.id, code), 'hex'); const expected = Buffer.from(challenge.codeHash, 'hex');
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      await this.prisma.cashOtpChallenge.updateMany({ where: { id: challenge.id, attempts: { lt: 5 } }, data: { attempts: { increment: 1 } } });
+      throw new UnauthorizedException('Invalid or expired reset code');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12); const changedAt = new Date();
+    const completed = await this.prisma.$transaction(async tx => {
+      const removed = await tx.cashOtpChallenge.deleteMany({ where: { id: challenge.id, purpose: 'password_reset', codeHash: challenge.codeHash, attempts: { lt: 5 }, expiresAt: { gt: new Date() } } });
+      if (removed.count !== 1) return false;
+      await tx.cashUser.update({ where: { id: account.id }, data: { passwordHash, passwordChangedAt: changedAt } });
+      await tx.cashSession.updateMany({ where: { cashUserId: account.id, revokedAt: null }, data: { revokedAt: changedAt } });
+      await tx.cashAuditLog.create({ data: { actorId: account.id, action: 'CASH_PASSWORD_RESET', entity: 'cash_user', entityId: account.id } });
+      return true;
+    });
+    if (!completed) throw new UnauthorizedException('Invalid or expired reset code');
+    return { success: true };
+  }
+
   async verifyLoginCode(email: string, code: string, gatewayEmail?: string) {
     if (typeof email !== 'string' || typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new UnauthorizedException('Invalid or expired sign-in code');
     const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: email.trim().toLowerCase(), mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, email: true, fullName: true, terminalId: true, branch: true, passwordChangedAt: true } });
     const level = account && this.policy.resolve({ sub: account.id });
     if (!account || !level || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) throw new UnauthorizedException('Invalid or expired sign-in code');
-    const challenge = await this.prisma.cashOtpChallenge.findFirst({ where: { cashUserId: account.id, expiresAt: { gt: new Date() }, attempts: { lt: 5 } }, orderBy: { createdAt: 'desc' } });
+    const challenge = await this.prisma.cashOtpChallenge.findFirst({ where: { cashUserId: account.id, purpose: 'login', expiresAt: { gt: new Date() }, attempts: { lt: 5 } }, orderBy: { createdAt: 'desc' } });
     if (!challenge) throw new UnauthorizedException('Invalid or expired sign-in code');
     const supplied = Buffer.from(this.otpDigest(account.id, code), 'hex');
     const expected = Buffer.from(challenge.codeHash, 'hex');
@@ -74,7 +116,7 @@ export class CashAuthService {
     const sid = randomUUID();
     const accessToken = await this.jwt.signAsync({ sub: account.id, sid, app: 'cash', v: account.passwordChangedAt?.getTime() ?? null }, { secret: this.secret(), algorithm: 'HS256', issuer: ISSUER, audience: AUDIENCE, expiresIn: TTL_SECONDS });
     const consumed = await this.prisma.$transaction(async tx => {
-      const removed = await tx.cashOtpChallenge.deleteMany({ where: { id: challenge.id, codeHash: challenge.codeHash, attempts: { lt: 5 }, expiresAt: { gt: new Date() } } });
+      const removed = await tx.cashOtpChallenge.deleteMany({ where: { id: challenge.id, purpose: 'login', codeHash: challenge.codeHash, attempts: { lt: 5 }, expiresAt: { gt: new Date() } } });
       if (removed.count !== 1) return false;
       await tx.cashSession.create({ data: { id: sid, cashUserId: account.id, tokenHash: digest(accessToken), expiresAt: new Date(Date.now() + TTL_SECONDS * 1000) } });
       await tx.cashAuditLog.create({ data: { actorId: account.id, action: 'CASH_OTP_LOGIN', entity: 'cash_session', entityId: sid } });

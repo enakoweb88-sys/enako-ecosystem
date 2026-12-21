@@ -393,6 +393,24 @@ export async function requestCashLoginCode(email: string): Promise<{ success: bo
     return { success: true };
   } catch { return { success: false, error: 'Could not reach Cash authentication. Check Cloudflare Access and your connection.' }; }
 }
+export async function requestCashPasswordResetCode(email: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await cashFetch(API_BASE_URL + '/cash-auth/request-password-reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    if (res.redirected || !(res.headers.get('content-type') || '').toLowerCase().includes('json')) return { success: false, error: 'Complete Cloudflare Access sign-in, reload the Cash site, and try again.' };
+    if (res.status === 429) return { success: false, error: 'Too many requests. Wait one minute and try again.' };
+    if (!res.ok) return { success: false, error: 'Could not request a password reset code. Try again later.' };
+    return { success: true };
+  } catch { return { success: false, error: 'Could not reach Cash authentication. Check Cloudflare Access and your connection.' }; }
+}
+export async function resetCashPassword(email: string, code: string, newPassword: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await cashFetch(API_BASE_URL + '/cash-auth/reset-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, code, newPassword }) });
+    if (res.redirected || !(res.headers.get('content-type') || '').toLowerCase().includes('json')) return { success: false, error: 'Complete Cloudflare Access sign-in, reload the Cash site, and try again.' };
+    if (res.status === 429) return { success: false, error: 'Too many attempts. Wait one minute and try again.' };
+    if (!res.ok) return { success: false, error: 'The reset code is invalid or expired. Request a new code and try again.' };
+    return { success: true };
+  } catch { return { success: false, error: 'Could not reach Cash authentication. Check Cloudflare Access and your connection.' }; }
+}
 export async function verifyCashLoginCode(email: string, code: string): Promise<{ success: boolean; user?: CashProfile; error?: string }> {
   clearCashSession();
   try {
@@ -426,7 +444,7 @@ const REAL_DATABASE_KYC_RECORDS: any[] = [];
 export async function fetchKycDocument(fileUrl: string, signal?: AbortSignal): Promise<Blob> {
   const url = new URL(fileUrl, new URL(API_BASE_URL).origin);
   if (url.origin !== new URL(API_BASE_URL).origin || url.username || url.password || url.search || url.hash ||
-      !/^\/api\/v1\/cash-collections\/documents\/[a-zA-Z0-9-]+$/.test(url.pathname)) {
+      !(/^\/api\/v1\/cash-collections\/documents\/[a-zA-Z0-9-]+$/.test(url.pathname) || /^\/api\/v1\/cash-kyc\/submissions\/os-submissions\/[a-zA-Z0-9-]+\/documents\/[a-zA-Z0-9-]+\/file$/.test(url.pathname))) {
     throw new Error('This legacy document requires the approved Cash document migration');
   }
   const response = await cashFetch(url.href, { headers: cashHeaders(), signal });
@@ -444,7 +462,7 @@ export async function fetchRemoteKycSubmissions(params?: {
   if (params?.search) q.append('search', params.search);
   if (params?.limit) q.append('limit', String(params.limit || 100));
 
-  const response = await cashFetch(API_BASE_URL + '/cash-kyc/submissions?' + q.toString(), { headers: getAuthHeaders() });
+  const response = await cashFetch(API_BASE_URL + '/cash-kyc/submissions/os-submissions?' + q.toString(), { headers: getAuthHeaders() });
   if (!response.ok) throw new Error('KYC records could not be loaded. Check management access.');
   const sourceList = await response.json();
   if (!Array.isArray(sourceList)) throw new Error('Invalid KYC response');
@@ -458,6 +476,7 @@ export async function fetchRemoteKycSubmissions(params?: {
 
     return {
       id: String(item.id || item._id || `KYC-${Math.floor(Math.random() * 10000)}`),
+      origin: item.origin === 'os' ? 'os' : 'cash',
       applicantName: item.applicantName || item.fullName || item.name || item.username || item.email || 'Registered User',
       applicantType: (item.applicantType || item.role || item.userType || 'INDIVIDUAL').toUpperCase(),
       email: item.email || item.personalEmail || '',
