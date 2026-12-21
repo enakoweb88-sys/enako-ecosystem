@@ -1,11 +1,11 @@
-import React, { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowLeft, ArrowLeftRight, Ban, CalendarDays, ChartNoAxesColumnIncreasing, Check, CheckCircle2,
   Clock3, Download, Eye, FileText, History, LoaderCircle, Plus, RefreshCw,
   Search, ShieldCheck, Wallet, X,
 } from 'lucide-react';
 import {
-  CashOtcDashboard, CashOtcTrade, cashDocumentUrl, closeOtcDay, correctOtcTrade,
+  CashOtcTrade, cashDocumentUrl, closeOtcDay, correctOtcTrade,
   createOtcPayment, createOtcTrade, fetchOtcAuditTrail, fetchOtcDailyCloses,
   fetchOtcDashboard, fetchOtcTrend, verifyOtcPayment, verifyOtcTrade, voidOtcPayment, voidOtcTrade,
 } from '../api/cashApi';
@@ -13,7 +13,6 @@ import { CollectorUser } from '../types';
 import { canCloseDailyTradeDay, canCorrectDailyTrade, canRegisterDailyTrade, canVerifyDailyTrade } from '../utils/permissions';
 
 type Tab = 'trades' | 'settlements' | 'reconciliation';
-type TradeTrend = { date: string; bought: number; sold: number };
 type ReceiptPreview = { url: string; mimeType: string; fileName: string };
 const OTC_ASSETS = ['USD', 'EUR', 'GBP', 'USDT', 'NGN', 'CNY'];
 const todayLocal = () => {
@@ -26,14 +25,46 @@ const localDateTime = (value: string) => new Date(value).toLocaleString();
 const dateTimeInput = (value = new Date()) => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
+// Each panel keeps its last successful result while a newer request is running.
+function useTradeData<T>(load: () => Promise<T>, interval: number) {
+  const [result, setResult] = useState<{ source: typeof load; data?: T; failed: boolean }>();
+  const sequence = useRef(0);
+  const pending = useRef(false);
+  const refresh = useCallback(async (background = false) => {
+    if (background && (pending.current || document.hidden)) return;
+    const request = ++sequence.current;
+    pending.current = true;
+    try {
+      const data = await load();
+      if (sequence.current === request) setResult({ source: load, data, failed: false });
+    } catch {
+      if (sequence.current === request) setResult(previous => ({
+        source: load, data: previous?.source === load ? previous.data : undefined, failed: true,
+      }));
+    } finally {
+      if (sequence.current === request) pending.current = false;
+    }
+  }, [load]);
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(true), interval);
+    const resume = () => { if (!document.hidden) void refresh(true); };
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      ++sequence.current;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [refresh, interval]);
+  const current = result?.source === load ? result : undefined;
+  return { data: current?.data, loading: !current, failed: current?.failed, refresh };
+}
+
 export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void }> = ({ user, onNewTrade }) => {
   const [date, setDate] = useState(todayLocal());
-  const [dashboard, setDashboard] = useState<CashOtcDashboard | null>(null);
-  const [trend, setTrend] = useState<TradeTrend[]>([]);
-  const [closes, setCloses] = useState<any[]>([]);
   const [tab, setTab] = useState<Tab>('trades');
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -47,25 +78,19 @@ export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void
   const mayVerify = canVerifyDailyTrade(user);
   const mayCorrect = canCorrectDailyTrade(user);
   const mayClose = canCloseDailyTradeDay(user);
-
-
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const [summary, weekly] = await Promise.all([fetchOtcDashboard(date), fetchOtcTrend(date)]);
-      setDashboard(summary);
-      setTrend(weekly);
-      if (mayClose || user.cashLevel === 'accountant') {
-        try { setCloses(await fetchOtcDailyCloses()); } catch { setCloses([]); }
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Daily trade data could not be loaded.');
-    } finally { setLoading(false); }
-  }, [date, mayClose, user.cashLevel]);
-
-  useEffect(() => { void refresh(); const timer = window.setInterval(() => { void refresh(); }, 30_000); return () => window.clearInterval(timer); }, [refresh]);
+  const mayReadCloses = mayClose || user.cashLevel === 'accountant';
+  const summary = useTradeData(useCallback(() => fetchOtcDashboard(date), [date, user.id, user.cashLevel]), 30_000);
+  const weekly = useTradeData(useCallback(() => fetchOtcTrend(date), [date, user.id, user.cashLevel]), 45_000);
+  const reconciliation = useTradeData(useCallback(() => mayReadCloses ? fetchOtcDailyCloses() : Promise.resolve([]), [mayReadCloses, user.id]), 60_000);
+  const { data: dashboard, loading } = summary;
+  const trend = weekly.data ?? [];
+  const closes = reconciliation.data ?? [];
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    try { await Promise.all([summary.refresh(), weekly.refresh(), reconciliation.refresh()]); }
+    finally { setRefreshing(false); }
+  };
   useEffect(() => () => { if (receiptPreview) URL.revokeObjectURL(receiptPreview.url); }, [receiptPreview]);
 
   const trades = useMemo(() => {
@@ -117,7 +142,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void
     void runAction(() => closeOtcDay(date), 'Daily reconciliation saved.');
   };
 
-  const maxVolume = Math.max(1, ...trend.flatMap(item => [item.bought, item.sold]));
+  const maxVolume = Math.max(0, ...trend.flatMap(item => [item.bought, item.sold]));
   const volumeByAsset = (type: 'BUY' | 'SELL') => {
     const totals = new Map<string, number>();
     for (const trade of dashboard?.trades || []) if (trade.tradeType === type) totals.set(trade.asset, (totals.get(trade.asset) || 0) + trade.volume);
@@ -141,12 +166,14 @@ export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void
             <CalendarDays className="h-4 w-4 text-blue-700" />
             <input aria-label="Business date" type="date" value={date} onChange={event => setDate(event.target.value)} className="bg-transparent text-sm font-semibold outline-none" />
           </label>
-          <button onClick={() => void refresh()} disabled={loading || busy} className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
+          <button onClick={() => void refresh()} disabled={loading || refreshing || busy} className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh</button>
           <button onClick={exportReport} disabled={!dashboard} className="flex h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-blue-800 disabled:opacity-50"><Download className="h-4 w-4" /> Export report</button>
           {mayCreate && <button onClick={onNewTrade} className="flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register new trade</button>}
         </div>
       </header>
 
+      {summary.failed && <p role="status" className="text-sm text-amber-800">{dashboard ? 'Showing the last available trade data.' : 'Daily trades could not be loaded.'} Retrying automatically.</p>}
+      {reconciliation.failed && <p role="status" className="text-sm text-amber-800">Reconciliation unavailable. Day closing is paused until it refreshes.</p>}
       {(error || notice) && <div role="status" className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{error ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}{error || notice}<button className="ml-auto p-1" onClick={() => { setError(''); setNotice(''); }} aria-label="Dismiss"><X className="h-4 w-4" /></button></div>}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -169,7 +196,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void
             <div className="space-y-5 p-4 sm:p-6">
               <div className="flex flex-col gap-4 rounded-xl bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div><h2 className="font-extrabold">Daily reconciliation · {date}</h2><p className="mt-1 text-sm text-slate-500">Review trade volume, money received or paid, and balances still open.</p></div>
-                {mayClose && <button onClick={closeDay} disabled={busy || loading || closes.some(item => String(item.businessDate).slice(0, 10) === date)} className="flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300"><Check className="h-4 w-4" />{closes.some(item => String(item.businessDate).slice(0, 10) === date) ? 'Day closed' : 'Close day'}</button>}
+                {mayClose && <button onClick={closeDay} disabled={busy || !dashboard || summary.failed || reconciliation.loading || reconciliation.failed || closes.some(item => String(item.businessDate).slice(0, 10) === date)} className="flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300"><Check className="h-4 w-4" />{closes.some(item => String(item.businessDate).slice(0, 10) === date) ? 'Day closed' : 'Close day'}</button>}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <BalanceCard label="Client balances still due" value={money(dashboard?.outstandingReceivableXaf || 0)} description="Outstanding on SELL trades" tone="amber" />
@@ -193,7 +220,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void
                   <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Time / reference</th><th className="px-4 py-3">Client / partner</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Asset & volume</th><th className="px-4 py-3">Rate</th><th className="px-4 py-3">Total value</th><th className="px-4 py-3">Settlement</th><th className="px-4 py-3">Actions</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {loading && <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500"><LoaderCircle className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading daily trades…</td></tr>}
-                    {!loading && !trades.length && <tr><td colSpan={8} className="px-4 py-10 text-center"><p className="text-sm font-semibold text-slate-700">{query.trim() ? 'No trades match your search.' : `No trade records for ${date}.`}</p>{mayCreate && !query.trim() && <div className="mt-3"><p className="text-sm text-slate-500">Record each OTC trade as it happens. ENAKO will calculate the total and outstanding balance.</p><button onClick={onNewTrade} className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register the first trade</button></div>}</td></tr>}
+                    {dashboard && !trades.length && <tr><td colSpan={8} className="px-4 py-10 text-center"><p className="text-sm font-semibold text-slate-700">{query.trim() ? 'No trades match your search.' : `No trade records for ${date}.`}</p>{mayCreate && !query.trim() && <div className="mt-3"><p className="text-sm text-slate-500">Record each OTC trade as it happens. ENAKO will calculate the total and outstanding balance.</p><button onClick={onNewTrade} className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register the first trade</button></div>}</td></tr>}
                     {!loading && trades.map(trade => <React.Fragment key={trade.id}>
                       <tr className="hover:bg-slate-50/80">
                         <td className="px-4 py-3"><div className="font-bold">{new Date(trade.tradeDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div><div className="mt-0.5 text-[11px] text-slate-400">{trade.reference}</div></td>
@@ -223,13 +250,15 @@ export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void
         <aside className="space-y-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between"><div><h2 className="font-extrabold">Trading trend</h2><p className="text-xs text-slate-500">Last 7 days · asset volume</p></div><ChartNoAxesColumnIncreasing className="h-5 w-5 text-blue-700" /></div>
-            <div className="mt-5 flex h-36 items-end gap-2 border-b border-slate-200 px-1">
+            <div className="relative mt-5 flex h-36 items-end gap-2 border-b border-slate-200 px-1">
+              {weekly.failed && <span role="status" className="absolute inset-x-0 top-0 bg-white/90 text-center text-xs text-amber-800">{trend.length ? 'Showing last available trend' : 'Trend unavailable. Retrying?'}</span>}
+              {!weekly.failed && !weekly.loading && maxVolume === 0 && <span className="absolute inset-0 grid place-items-center text-sm text-slate-500">No trades in these 7 days</span>}
               {trend.map(item => <div key={item.date} className="flex h-full flex-1 items-end justify-center gap-1" title={`${item.date}: bought ${volumeText(item.bought)}, sold ${volumeText(item.sold)}`}>
-                <div className="w-3 rounded-t bg-blue-600" style={{ height: `${Math.max(3, item.bought / maxVolume * 100)}%` }} />
-                <div className="w-3 rounded-t bg-cyan-500" style={{ height: `${Math.max(3, item.sold / maxVolume * 100)}%` }} />
+                <div className="w-3 rounded-t motion-safe:transition-[height] motion-safe:duration-500 bg-blue-600" style={{ height: `${item.bought > 0 ? Math.max(1, item.bought / maxVolume * 100) : 0}%` }} />
+                <div className="w-3 rounded-t motion-safe:transition-[height] motion-safe:duration-500 bg-cyan-500" style={{ height: `${item.sold > 0 ? Math.max(1, item.sold / maxVolume * 100) : 0}%` }} />
               </div>)}
             </div>
-            <div className="mt-2 flex justify-between text-[10px] text-slate-500">{trend.map(item => <span key={item.date}>{new Date(`${item.date}T12:00:00`).toLocaleDateString([], { weekday: 'short' })}</span>)}</div>
+            <div className="mt-2 grid grid-cols-7 gap-2 px-1 text-center text-[10px] text-slate-500">{trend.map(item => <span key={item.date}>{new Date(`${item.date}T12:00:00`).toLocaleDateString([], { weekday: 'short' })}</span>)}</div>
             <div className="mt-4 flex gap-4 text-xs font-semibold text-slate-600"><span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-blue-600" />Bought</span><span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-cyan-500" />Sold</span></div>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

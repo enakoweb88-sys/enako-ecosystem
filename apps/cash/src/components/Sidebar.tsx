@@ -95,16 +95,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#2f3131] text-[#ffffff] select-none border-r border-[#e5e5e5]/10">
       {/* Header / Brand */}
-      <div className="px-6 pt-6 pb-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <div className="px-4 pt-6 pb-4 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           <img src="/logo.svg" alt="Company Logo" className="w-10 h-10 object-contain bg-white/10 p-1 rounded-lg shrink-0 shadow-sm" />
           <div className="min-w-0">
             <h1 className="font-bold text-base tracking-tight text-white leading-tight truncate">
-              {isCooUser(user) ? 'COO Portal' : 'Collector Portal'}
+              ENAKO OTC
             </h1>
-            <p className="text-[11px] font-bold tracking-wider text-[#c8c6c5] uppercase mt-0.5 truncate">
-              Terminal ID: {user.terminalId}
-            </p>
+            <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-[#c8c6c5]">Terminal ID</p>
+            <p className="select-text break-all font-mono text-xs leading-4 text-white">{user.terminalId || '?'}</p>
           </div>
         </div>
 
