@@ -11,11 +11,11 @@ interface LoginViewProps {
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSignUp, currentUser }) => {
-  // Login Role: CEO / Executive Manager vs Field Cash Collector / Senior Cash Officer
-  const [loginRole, setLoginRole] = useState<'CEO' | 'COO' | 'SENIOR' | 'COLLECTOR'>('CEO');
+  type LoginRole = '' | 'CEO' | 'COO' | 'SENIOR' | 'COLLECTOR';
+  const [loginRole, setLoginRole] = useState<LoginRole>('');
 
   // Credentials are intentionally blank. Never expose privileged credentials in the UI.
-  const [email, setEmail] = useState('enakoweb88@gmail.com');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
   // Collector Credentials Defaults (Phone & PIN)
@@ -35,6 +35,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading || (!loginRole && !otpMode)) return;
     setErrorMsg(null);
     setIsLoading(true);
 
@@ -45,7 +46,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
         if (!otpSent) {
           const result = await requestCashPasswordResetCode(normalizedEmail);
           if (!result.success) setErrorMsg(result.error || 'Could not request a password reset code.');
-          else { setOtpSent(true); setOtpNotice('If this is the active OTC Cash CEO email, a reset code has been sent. Check that inbox.'); }
+          else { setOtpSent(true); setOtpNotice('If this account is eligible, a reset code will arrive by email.'); }
           setIsLoading(false); return;
         }
         const result = await resetCashPassword(normalizedEmail, otpCode.trim(), newPassword);
@@ -117,7 +118,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
           <div className="flex flex-col items-center text-center space-y-1.5">
             <img src="/logo.svg" alt="Company Logo" className="h-16 w-auto object-contain mb-2" />
             <h1 className="text-2xl font-bold text-[#1a1c1c] tracking-tight">
-              ENAKO Terminal Portal
+              ENAKO OTC
             </h1>
             <p className="text-xs text-[#5f5e5e]">
               Sign in to your role-based OTC operations dashboard or collector terminal.
@@ -137,7 +138,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
           <form onSubmit={handleSubmit} className="space-y-4">
             {(otpMode || passwordResetMode) ? (
               <>
-                <p className="text-sm text-[#5f5e5e]">{passwordResetMode ? 'Reset the OTC Cash CEO password with a one-time code sent to that Cash account email. Codes expire after 10 minutes.' : 'Recover access with a one-time code sent to your Cash account email. Codes expire after 10 minutes.'}</p>
+                <p className="text-sm text-[#5f5e5e]">{passwordResetMode ? 'Reset your password with a code sent to your Cash account email. Codes expire after 10 minutes.' : 'Sign in with a one-time code sent to your Cash account email. Codes expire after 10 minutes.'}</p>
                 <div className="space-y-1.5">
                   <label htmlFor="otp-email" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">Cash account email *</label>
                   <input id="otp-email" type="email" required value={otpEmail} onChange={e => setOtpEmail(e.target.value)} disabled={otpSent} placeholder="name@example.com" className="block w-full h-12 px-3 border border-[#e5e5e5] bg-white text-sm focus:border-[#0891b2] focus:outline-none" />
@@ -155,28 +156,29 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
             {/* Role Selection Dropdown */}
             <div className="space-y-1.5">
               <label htmlFor="login-role" className="block text-[11px] font-bold tracking-wider text-[#0891b2] uppercase">
-                Login As (Role) *
+                Account type *
               </label>
               <select
                 id="login-role"
                 value={loginRole}
                 onChange={(e) => {
-                  const val = e.target.value as 'CEO' | 'COO' | 'SENIOR' | 'COLLECTOR';
-                  setLoginRole(val);
+                  setLoginRole(e.target.value as LoginRole);
                   setErrorMsg(null);
-                  if (val === 'CEO') {
-                    setEmail('enakoweb88@gmail.com');
-                    setPassword('');
-                  } else if (val === 'COO') {
-                    setEmail('coo@enako.cm');
-                    setPassword('');
-                  } else {
-                    setPhoneOrTerminal('');
-                    setPinCode('');
-                  }
+                  setOtpNotice(null);
+                  setEmail('');
+                  setPassword('');
+                  setShowPassword(false);
+                  setPhoneOrTerminal('');
+                  setPinCode('');
+                  setOtpEmail('');
+                  setOtpCode('');
+                  setNewPassword('');
                 }}
+                required
+                disabled={isLoading}
                 className="block w-full h-12 px-3 border border-[#0891b2] bg-[#ecfeff] text-[#0891b2] text-xs font-bold uppercase focus:outline-none focus:ring-1 focus:ring-[#0891b2] cursor-pointer"
               >
+                <option value="">Select your account type</option>
                 <option value="CEO">Chief Executive Officer</option>
                 <option value="COO">Chief Operating Officer</option>
                 <option value="SENIOR">Senior Cash Officer</option>
@@ -185,7 +187,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
             </div>
 
             {/* Fields for CEO / Executive Manager */}
-            {loginRole === 'CEO' || loginRole === 'COO' ? (
+            {!loginRole ? null : loginRole === 'CEO' || loginRole === 'COO' ? (
               <>
                 <div className="space-y-1.5">
                   <label htmlFor="email" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">
@@ -199,7 +201,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder={loginRole === 'COO' ? 'coo@enako.cm' : 'enakoweb88@gmail.com'}
+                      placeholder="name@example.com"
                       className="block w-full h-12 pl-10 pr-3.5 border border-[#e5e5e5] bg-[#ffffff] text-[#1a1c1c] text-sm focus:border-[#0891b2] focus:outline-none focus:ring-1 focus:ring-[#0891b2]"
                     />
                   </div>
@@ -280,8 +282,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
             </>
             )}
 
-            {/* Submit Button */}
-            <button
+            {(loginRole || otpMode) && <button
               type="submit"
               disabled={isLoading}
               className="w-full h-12 bg-[#0891b2] hover:bg-[#0e7490] active:scale-[0.99] text-white font-bold text-xs uppercase tracking-widest transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 mt-4"
@@ -291,13 +292,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
               ) : (
                 <span>{passwordResetMode ? (otpSent ? 'Reset Cash Password' : 'Send Reset Code') : otpMode ? (otpSent ? 'Verify Code and Sign In' : 'Send One-Time Code') : 'Sign In to Terminal'}</span>
               )}
-            </button>
+            </button>}
           </form>
-          <button type="button" onClick={() => { setOtpMode(!otpMode); setPasswordResetMode(false); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); if (!otpMode) setOtpEmail(loginRole === 'CEO' || loginRole === 'COO' ? email : phoneOrTerminal.includes('@') ? phoneOrTerminal : ''); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">
-            {otpMode ? 'Back to password sign-in' : 'Sign in with a one-time email code'}
-          </button>
-          {!otpMode && loginRole === 'CEO' && <button type="button" onClick={() => { setPasswordResetMode(true); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); setOtpEmail(email); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">Reset OTC Cash CEO password</button>}
-          {passwordResetMode && <button type="button" onClick={() => { setPasswordResetMode(false); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">Back to password sign-in</button>}
+          {!passwordResetMode && <button type="button" disabled={isLoading} onClick={() => { setOtpMode(!otpMode); setPasswordResetMode(false); setNewPassword(''); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); if (!otpMode) setOtpEmail(loginRole === 'CEO' || loginRole === 'COO' ? email : phoneOrTerminal.includes('@') ? phoneOrTerminal : ''); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">
+            {otpMode ? 'Back to sign-in' : 'Sign in with a one-time email code'}
+          </button>}
+          {!otpMode && !passwordResetMode && loginRole === 'CEO' && <button type="button" disabled={isLoading} onClick={() => { setPasswordResetMode(true); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); setOtpEmail(email); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">Forgot password?</button>}
+          {passwordResetMode && <button type="button" disabled={isLoading} onClick={() => { setPasswordResetMode(false); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">Back to password sign-in</button>}
 
           {/* Footer Guarantee */}
           <div className="pt-4 border-t border-[#e5e5e5] flex items-center justify-center gap-2 text-[#5f5e5e] text-[11px]">
