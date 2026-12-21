@@ -27,7 +27,7 @@ The OTC Cash application adds a role-gated Daily Trades dashboard with three con
 
 1. Review and apply `apps/backend/prisma/migrations/20261211000100_cash_otc_operations/migration.sql` using the established privileged database migration process. The API runtime does not apply migrations at startup.
 2. Deploy the backend change to the `backend` repository's configured branch after the migration is present.
-3. Publish `apps/cash/edge/access-proxy.mjs` to the existing `enako-cash-api-proxy` Worker. Its path allowlist now includes `cash-otc`.
+3. Publish `apps/cash/edge/access-proxy.mjs` to the existing `royal-meadow-a578enako-cash-api-proxy` Worker. Its path allowlist includes `cash-otc`.
 4. Add `support@enako.cm` to the Cloudflare Access Allow policy covering the Cash site and API, then deploy the Cash frontend to the existing `cash` site. It uses the same `https://enakootc.com/api/v1` API path and signed Cloudflare Access assertion.
 5. Confirm the CEO Cash account exists, has a known password, and its immutable account ID is granted as `ceo` (or retain its current `administrator` grant). Create the separate `coo@enako.cm` Cash account, grant its immutable account ID as `coo`, and set its password through the approved provisioning process. Keep passwords outside Git and source code.
 6. Confirm trade registration, partial and final settlement, private receipt viewing/downloading, verification, correction/void audit entries, and day-close snapshot from authorized accounts.

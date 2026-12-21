@@ -25,7 +25,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { SupportModal } from './components/SupportModal';
 import { ProfileModal } from './components/ProfileModal';
 import { StatusUpdateModal } from './components/StatusUpdateModal';
-import { CashOtcView } from './components/CashOtcView';
+import { CashOtcView, NewTradePage } from './components/CashOtcView';
 import { 
   fetchRemoteCollections, 
   createRemoteCollection, 
@@ -50,6 +50,7 @@ import {
   canEditExistingRecords,
   canManageCollectors,
   hasOperationalAccess,
+  canRegisterDailyTrade,
   hasDailyTradeAccess,
   hasLegacyCashAccess,
   isCooUser,
@@ -58,6 +59,7 @@ import {
 const VALID_VIEWS: ViewType[] = [
   'dashboard',
   'daily-trades',
+  'new-trade',
   'coo-dashboard',
   'new-collection',
   'clients',
@@ -97,11 +99,13 @@ export default function App() {
   // Current Screen / View (Persisted across page reloads via URL hash & localStorage)
   const [currentView, setCurrentView] = useState<ViewType>(getInitialView);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [tradeRegistrationRequest, setTradeRegistrationRequest] = useState<{ type: 'BUY' | 'SELL'; id: number } | undefined>();
+  const [tradeType, setTradeType] = useState<'BUY' | 'SELL'>('SELL');
   const requestTradeRegistration = (type: 'BUY' | 'SELL') => {
-    setCurrentView(isCooUser(user) ? 'coo-dashboard' : 'daily-trades');
-    setTradeRegistrationRequest({ type, id: Date.now() });
+    setTradeType(type);
+    if (currentView !== 'new-trade') window.location.hash = 'new-trade';
+    setCurrentView('new-trade');
   };
+  const returnToTrades = () => setCurrentView(isCooUser(user) ? 'coo-dashboard' : 'daily-trades');
 
   // Sync currentView with localStorage and URL hash
   useEffect(() => {
@@ -127,7 +131,7 @@ export default function App() {
 
   // Ensure field collectors stay within authorized views
   useEffect(() => {
-    const allowed = currentView === 'coo-dashboard'
+    const allowed = currentView === 'new-trade' ? canRegisterDailyTrade(user) : currentView === 'coo-dashboard'
       ? isCooUser(user)
       : currentView === 'daily-trades'
         ? hasDailyTradeAccess(user) && !isCooUser(user)
@@ -159,7 +163,7 @@ export default function App() {
 
   // Guard restricted routes for Cash Collectors
   useEffect(() => {
-    if (user.isLoggedIn && user.cashLevel === 'coo' && currentView !== 'coo-dashboard') {
+    if (user.isLoggedIn && user.cashLevel === 'coo' && currentView !== 'coo-dashboard' && currentView !== 'new-trade') {
       setCurrentView('coo-dashboard');
     } else if (user.isLoggedIn && !hasFullOperationalAccess) {
       if (['clients', 'collectors', 'transactions', 'create-transaction', 'update-rates', 'kyc'].includes(currentView)) {
@@ -681,11 +685,14 @@ export default function App() {
 
         {/* Active Page View */}
         <main className="flex-1 p-3 sm:p-6 lg:p-10 overflow-y-auto min-w-0">
+          {currentView === 'new-trade' && canRegisterDailyTrade(user) && (
+            <NewTradePage userName={user.name} initialType={tradeType} onClose={returnToTrades} onSaved={() => { showToast('Trade registered.', 'success'); returnToTrades(); }} />
+          )}
           {currentView === 'daily-trades' && hasDailyTradeAccess(user) && !isCooUser(user) && (
-            <CashOtcView user={user} registerRequest={tradeRegistrationRequest} />
+            <CashOtcView user={user} onNewTrade={() => requestTradeRegistration('SELL')} />
           )}
           {currentView === 'coo-dashboard' && isCooUser(user) && (
-            <CashOtcView user={user} registerRequest={tradeRegistrationRequest} />
+            <CashOtcView user={user} onNewTrade={() => requestTradeRegistration('SELL')} />
           )}
           {currentView === 'dashboard' && (
             <DashboardView

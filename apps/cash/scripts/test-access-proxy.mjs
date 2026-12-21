@@ -17,6 +17,20 @@ async function withUpstream(handler, run) {
   try { await run(); } finally { globalThis.fetch = saved; }
 }
 
+test('Cash forwards Daily Trades reads and registration through Access', async () => {
+  for (const [method, path] of [['GET', 'dashboard?date=2026-12-21'], ['GET', 'trend?date=2026-12-21'], ['GET', 'daily-closes'], ['POST', 'trades']]) {
+    await withUpstream(async outgoing => {
+      assert.equal(outgoing.url, 'https://backend-iw61.onrender.com/api/v1/cash-otc/' + path);
+      assert.equal(outgoing.method, method);
+      assert.equal(outgoing.headers.get('cf-access-jwt-assertion'), assertion);
+      return Response.json({});
+    }, async () => {
+      const response = await worker.fetch(request('/api/v1/cash-otc/' + path, { method, headers: { origin } }), {}, context);
+      assert.equal(response.status, 200);
+    });
+  }
+});
+
 test(app + ': normal API request preserves its path, query, application token and signed assertion without forwarding cookies or host/IP overrides', async () => {
   await withUpstream(async outgoing => {
     assert.equal(new URL(outgoing.url).origin, 'https://backend-iw61.onrender.com');

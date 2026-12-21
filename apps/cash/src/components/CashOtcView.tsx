@@ -1,6 +1,6 @@
 import React, { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle, ArrowLeftRight, Ban, CalendarDays, ChartNoAxesColumnIncreasing, Check, CheckCircle2,
+  AlertCircle, ArrowLeft, ArrowLeftRight, Ban, CalendarDays, ChartNoAxesColumnIncreasing, Check, CheckCircle2,
   Clock3, Download, Eye, FileText, History, LoaderCircle, Plus, RefreshCw,
   Search, ShieldCheck, Wallet, X,
 } from 'lucide-react';
@@ -26,7 +26,7 @@ const localDateTime = (value: string) => new Date(value).toLocaleString();
 const dateTimeInput = (value = new Date()) => new Date(value.getTime() - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
-export const CashOtcView: React.FC<{ user: CollectorUser; registerRequest?: { type: 'BUY' | 'SELL'; id: number } }> = ({ user, registerRequest }) => {
+export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void }> = ({ user, onNewTrade }) => {
   const [date, setDate] = useState(todayLocal());
   const [dashboard, setDashboard] = useState<CashOtcDashboard | null>(null);
   const [trend, setTrend] = useState<TradeTrend[]>([]);
@@ -37,8 +37,6 @@ export const CashOtcView: React.FC<{ user: CollectorUser; registerRequest?: { ty
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [registerOpen, setRegisterOpen] = useState(false);
-  const [registerType, setRegisterType] = useState<'BUY' | 'SELL'>('SELL');
   const [paymentTarget, setPaymentTarget] = useState<CashOtcTrade | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<CashOtcTrade | null>(null);
   const [expandedTrade, setExpandedTrade] = useState<string | null>(null);
@@ -50,12 +48,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser; registerRequest?: { ty
   const mayCorrect = canCorrectDailyTrade(user);
   const mayClose = canCloseDailyTradeDay(user);
 
-  useEffect(() => {
-    if (!registerRequest || !mayCreate) return;
-    setRegisterType(registerRequest.type);
-    setError('');
-    setRegisterOpen(true);
-  }, [registerRequest, mayCreate]);
+
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -150,7 +143,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser; registerRequest?: { ty
           </label>
           <button onClick={() => void refresh()} disabled={loading || busy} className="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold hover:bg-slate-50 disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
           <button onClick={exportReport} disabled={!dashboard} className="flex h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-blue-800 disabled:opacity-50"><Download className="h-4 w-4" /> Export report</button>
-          {mayCreate && <button onClick={() => { setError(''); setRegisterOpen(true); }} className="flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register new trade</button>}
+          {mayCreate && <button onClick={onNewTrade} className="flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register new trade</button>}
         </div>
       </header>
 
@@ -200,7 +193,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser; registerRequest?: { ty
                   <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Time / reference</th><th className="px-4 py-3">Client / partner</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Asset & volume</th><th className="px-4 py-3">Rate</th><th className="px-4 py-3">Total value</th><th className="px-4 py-3">Settlement</th><th className="px-4 py-3">Actions</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {loading && <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-500"><LoaderCircle className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading daily trades…</td></tr>}
-                    {!loading && !trades.length && <tr><td colSpan={8} className="px-4 py-10 text-center"><p className="text-sm font-semibold text-slate-700">{query.trim() ? 'No trades match your search.' : `No trade records for ${date}.`}</p>{mayCreate && !query.trim() && <div className="mt-3"><p className="text-sm text-slate-500">Record each OTC trade as it happens. ENAKO will calculate the total and outstanding balance.</p><button onClick={() => { setError(''); setRegisterOpen(true); }} className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register the first trade</button></div>}</td></tr>}
+                    {!loading && !trades.length && <tr><td colSpan={8} className="px-4 py-10 text-center"><p className="text-sm font-semibold text-slate-700">{query.trim() ? 'No trades match your search.' : `No trade records for ${date}.`}</p>{mayCreate && !query.trim() && <div className="mt-3"><p className="text-sm text-slate-500">Record each OTC trade as it happens. ENAKO will calculate the total and outstanding balance.</p><button onClick={onNewTrade} className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700"><Plus className="h-4 w-4" /> Register the first trade</button></div>}</td></tr>}
                     {!loading && trades.map(trade => <React.Fragment key={trade.id}>
                       <tr className="hover:bg-slate-50/80">
                         <td className="px-4 py-3"><div className="font-bold">{new Date(trade.tradeDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div><div className="mt-0.5 text-[11px] text-slate-400">{trade.reference}</div></td>
@@ -250,9 +243,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser; registerRequest?: { ty
         </aside>
       </div>
 
-      {registerOpen && <TradeForm busy={busy} error={error} userName={user.name} initialType={registerType} onClose={() => setRegisterOpen(false)} onSave={async (data, receipt) => {
-        const saved = await runAction(() => createOtcTrade(data, receipt), 'Trade registered.'); if (saved) setRegisterOpen(false); return saved;
-      }} />}
+
       {paymentTarget && <PaymentForm trade={paymentTarget} busy={busy} error={error} onClose={() => setPaymentTarget(null)} onSave={async (data, receipt) => {
         const saved = await runAction(() => createOtcPayment(paymentTarget.id, data, receipt), 'Payment recorded against its original trade.'); if (saved) setPaymentTarget(null); return saved;
       }} />}
@@ -303,7 +294,9 @@ const Modal: React.FC<{ title: string; onClose: () => void; children: React.Reac
 const Field: React.FC<{ label: string; children: React.ReactNode; wide?: boolean }> = ({ label, children, wide }) => <label className={`block space-y-1.5 ${wide ? 'sm:col-span-2' : ''}`}><span className="text-xs font-bold text-slate-600">{label}</span>{children}</label>;
 const fieldClass = 'h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 
-const TradeForm: React.FC<{ busy: boolean; error: string; userName: string; initialType: 'BUY' | 'SELL'; onClose: () => void; onSave: (data: Record<string, string>, receipt?: File) => Promise<boolean> }> = ({ busy, error, userName, initialType, onClose, onSave }) => {
+export const NewTradePage: React.FC<{ userName: string; initialType: 'BUY' | 'SELL'; onClose: () => void; onSaved: () => void }> = ({ userName, initialType, onClose, onSaved }) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const [type, setType] = useState<'BUY' | 'SELL'>(initialType);
   const [asset, setAsset] = useState('USDT');
   const [volume, setVolume] = useState(''); const [rate, setRate] = useState(''); const [initialPaid, setInitialPaid] = useState('0');
@@ -317,11 +310,26 @@ const TradeForm: React.FC<{ busy: boolean; error: string; userName: string; init
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget);
     const data = Object.fromEntries([...form.entries()].filter(([key]) => key !== 'receipt').map(([key, value]) => [key, String(value)]));
-    const file = form.get('receipt'); await onSave(data, file instanceof File && file.size ? file : undefined);
+    const file = form.get('receipt');
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await createOtcTrade(data, file instanceof File && file.size ? file : undefined);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Trade could not be saved.');
+      setBusy(false);
+    }
   };
-  return <Modal title="New trade registration" onClose={onClose}><form onSubmit={event => void submit(event)} className="space-y-5 p-5">
-    <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-900"><b>Transaction reference</b><span className="ml-2">Auto-generated by ENAKO Cash when saved.</span></div>
-    <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"><span className="text-slate-600">Registered by</span><span className="font-bold text-slate-900">{userName || 'Signed-in user'} · captured automatically</span></div>
+  return <section className="mx-auto max-w-4xl space-y-5 text-slate-900">
+    <button type="button" disabled={busy} onClick={onClose} className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:underline"><ArrowLeft className="h-4 w-4" />Back to trades</button>
+    <header>
+      <h1 className="text-3xl font-extrabold tracking-tight">New trade</h1>
+      <p className="mt-1 text-sm text-slate-600">Registered by {userName || 'you'}. A reference will be assigned when you save.</p>
+    </header>
+    <form onSubmit={event => void submit(event)} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-7">
+    <h2 className="text-lg font-bold">Trade details</h2>
     {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">{error} Your entries are still here; correct the issue and save again.</div>}
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="Date and time"><input className={fieldClass} name="tradeDate" type="datetime-local" defaultValue={dateTimeInput()} /></Field>
@@ -341,8 +349,8 @@ const TradeForm: React.FC<{ busy: boolean; error: string; userName: string; init
       <Field label="Receipt image or PDF" wide><input className={`${fieldClass} py-2`} name="receipt" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" disabled={!hasFirstPayment} /><span className="block text-[11px] text-slate-500">Attach evidence to an initial payment. It remains stored with the trade.</span></Field>
     </div></div>
     <Field label="Additional notes" wide><textarea className="min-h-20 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-blue-500" name="notes" maxLength={2000} placeholder="Optional trade details" /></Field>
-    <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" onClick={onClose} className="rounded-lg border px-4 py-2.5 text-sm font-bold">Cancel</button><button disabled={busy} type="submit" className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save trade'}</button></div>
-  </form></Modal>;
+    <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" disabled={busy} onClick={onClose} className="rounded-lg border px-4 py-2.5 text-sm font-bold">Cancel</button><button disabled={busy} type="submit" className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save trade'}</button></div>
+  </form></section>;
 };
 
 const PaymentForm: React.FC<{ trade: CashOtcTrade; busy: boolean; error: string; onClose: () => void; onSave: (data: Record<string, string>, receipt?: File) => Promise<boolean> }> = ({ trade, busy, error, onClose, onSave }) => {
