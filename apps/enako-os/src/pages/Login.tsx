@@ -56,7 +56,7 @@ export default function Login() {
     setSelectedRole(role);
     sessionStorage.setItem('enako_selected_role', role);
     localStorage.setItem('enako_last_role', role);
-    setSearchParams({ role });
+    setSearchParams({ role }, { state: location.state });
   };
 
   const handleLogin = async (e: React.FormEvent) => {

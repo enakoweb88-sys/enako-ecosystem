@@ -5,6 +5,7 @@ import Landing from './pages/Landing';
 import Login from './pages/Login';
 import RoleSelect from './pages/RoleSelect';
 import Dashboard from './pages/Dashboard';
+import CompanyDevices from './pages/CompanyDevices';
 import EngineeringWorkspace, { engineeringSections, type EngineeringSection } from './pages/EngineeringWorkspace';
 import DocumentLibrary from './pages/DocumentLibrary';
 import CashCollectionsPage from './pages/CashCollectionsPage';
@@ -101,6 +102,7 @@ export default function App() {
           >
             <Route index element={<Navigate to="/app/dashboard" replace />} />
             <Route path="dashboard" element={<Dashboard />} />
+            <Route path="devices/:id?" element={<ProtectedRoute roles={['CEO', 'CTO']}><CompanyDevices /></ProtectedRoute>} />
             {(Object.keys(engineeringSections) as EngineeringSection[]).map(section => (
               <Route key={section} path={'engineering/' + section} element={
                 <ProtectedRoute roles={['CEO', 'CTO']}><EngineeringWorkspace key={section} section={section} /></ProtectedRoute>

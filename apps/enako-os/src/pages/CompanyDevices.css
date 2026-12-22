@@ -1,0 +1,26 @@
+.device-tag {
+  display: flex;
+  align-items: center;
+  width: 50mm;
+  height: 30mm;
+  border: 1px solid #aaa;
+  background: white;
+  color: black;
+  font: 7pt/1.4 Arial, sans-serif;
+  break-inside: avoid;
+  box-sizing: border-box;
+}
+.device-tag svg { width: 24mm; height: 24mm; flex: none; }
+.device-tag div { min-width: 0; flex: 1; }
+.device-tag b, .device-tag strong, .device-tag span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.device-tag b { font-size: 10pt; letter-spacing: 1pt; }
+.device-tag strong { font-size: 7pt; margin: 1mm 0; }
+.device-print { display: none; }
+@media print {
+  body:has(> .device-print) > :not(.device-print) { display: none !important; }
+  body:has(> .device-print), html:has(.device-print) { overflow: visible !important; height: auto !important; margin: 0; }
+  .device-print { display: grid; grid-template-columns: repeat(3, 50mm); gap: 2mm; justify-content: center; }
+  .device-print .device-tag { page: equipment; }
+  .device-print { page: equipment; }
+  @page equipment { size: A4 portrait; margin: 12mm; }
+}

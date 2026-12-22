@@ -18,6 +18,7 @@ import { api } from '../lib/api';
 import { WorkspaceErrorBoundary } from '../components/WorkspaceErrorBoundary';
 import FieldMarketerLayout from './FieldMarketerLayout';
 import { canAccessSidebarCategory, isAccountantWorkspace } from '../lib/workspace-access';
+import { QrCode } from 'lucide-react';
 import { dismissHeaderItems, loadHeaderDismissals } from '../lib/header-dismissals';
 
 interface SubNavItem {
@@ -303,6 +304,7 @@ function EnterpriseDashboardLayout() {
           title: 'EXECUTIVE OVERVIEW',
           items: [
             { label: 'Dashboard', path: '/app/dashboard', icon: LayoutDashboard, roles: ['ceo', 'cto', 'manager', 'finance', 'bd', 'digital', 'support', 'admin', 'employee', 'outreach_manager'] },
+            ...(['cto', 'ceo'].includes(userRole) ? [{ label: 'Company Devices', path: '/app/devices', icon: QrCode, roles: ['cto', 'ceo'] }] : []),
             ...((userRole === 'ceo' || userRole === 'cto' || /engineering|software|developer|technology/i.test(userDept)) ? [{ label: 'Passwords and Keys', path: '/app/passwords-and-keys', icon: Lock, roles: ['ceo', 'cto', 'manager', 'employee', 'engineering'] }] : []),
             { label: 'Reports • Submit & Track', path: '/app/reports', icon: FileText, roles: ['ceo', 'cto', 'manager', 'finance', 'admin', 'outreach_manager', 'employee', 'bd', 'digital', 'support'] },
             { label: 'Report History', path: '/app/reports/history', icon: FileText, roles: ['ceo', 'cto', 'manager', 'outreach_manager'] },

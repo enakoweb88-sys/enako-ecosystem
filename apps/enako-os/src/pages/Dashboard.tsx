@@ -1,4 +1,6 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
+import { QrCode, ArrowRight } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { CEODashboard } from './dashboards/CeoDashboard';
 import { ManagerDashboard } from './dashboards/ManagerDashboard';
@@ -48,6 +50,15 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
+      {['cto', 'ceo'].includes(role) && (
+        <Link to="/app/devices" className="flex items-center gap-4 rounded-2xl bg-slate-900 px-5 py-4 text-white hover:bg-slate-800">
+          <QrCode size={28} />
+          <div className="flex-1"><strong>Company Devices</strong>
+            <p className="text-sm text-slate-300">{role === 'cto' ? 'Register equipment, manage custody and print QR labels' : 'View equipment, custody history and QR labels'}</p>
+          </div>
+          <ArrowRight size={20} />
+        </Link>
+      )}
       {currentDept === 'ceo' && <CEODashboard />}
       {currentDept === 'manager' && <ManagerDashboard />}
       {currentDept === 'engineering' && <EngineeringDashboard />}
