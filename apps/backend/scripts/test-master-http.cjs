@@ -62,7 +62,7 @@ async function main() {
     await check('public endpoints work while every sensitive module denies anonymous requests', async () => {
       const health = await call('/health'); assert.equal(health.status, 200); assert.deepEqual(health.data, { status: 'ok' });
       assert.equal((await call('/public/impact')).status, 200);
-      for (const route of ['/finance/banking', '/analytics/overview', '/digital/posts', '/bd/leads', '/outreach/admin/posts', '/employees', '/kyc/submissions', '/cash-collections']) assert.equal((await call(route)).status, 401, route);
+      for (const route of ['/finance/banking', '/analytics/overview', '/digital/posts', '/bd/leads', '/outreach/admin/posts', '/employees', '/cash-kyc/submissions/client-submissions', '/cash-collections']) assert.equal((await call(route)).status, 401, route);
     });
     await check('employee sensitive-route denial, explicit outreach role and manager escalation denial', async () => {
       for (const route of ['/finance/banking', '/analytics/overview', '/digital/posts', '/bd/leads', '/outreach/admin/posts']) assert.equal((await call(route, 'GET', undefined, tokens.engineer)).status, 403, route);
@@ -95,10 +95,10 @@ async function main() {
       const deniedCash = await call('/cash-auth/login', 'POST', { identifier: users.manager.email, password }); assert.equal(deniedCash.status, 401);
       const login = await call('/cash-auth/login', 'POST', { identifier: cashUsers.admin.email, password: cashPassword }); assert.equal(login.status, 201); const cashToken = login.data.accessToken;
       assert.equal(login.data.user.osRole, undefined);
-      for (const route of ['/employees', '/transactions', '/kyc/submissions', '/goals', '/reports/daily', '/files']) assert.equal((await call(route, 'GET', undefined, cashToken)).status, 401, route);
-      for (const route of ['/cash-collections', '/cash-transactions', '/cash-kyc/submissions']) assert.equal((await call(route, 'GET', undefined, tokens.ceo)).status, 401, route);
+      for (const route of ['/employees', '/transactions', '/goals', '/reports/daily', '/files']) assert.equal((await call(route, 'GET', undefined, cashToken)).status, 401, route);
+      for (const route of ['/cash-collections', '/cash-transactions', '/cash-kyc/submissions/client-submissions', '/cash-kyc/submissions']) assert.equal((await call(route, 'GET', undefined, tokens.ceo)).status, 401, route);
       assert.equal((await call('/cash-transactions', 'GET', undefined, cashToken)).status, 200);
-      assert.equal((await call('/cash-kyc/submissions', 'GET', undefined, cashToken)).status, 200);
+      assert.equal((await call('/cash-kyc/submissions/client-submissions', 'GET', undefined, cashToken)).status, 200);
       const created = await call('/cash-collections/collectors', 'POST', { fullName: 'Independent cash identity', email: users.engineer.email, password: cashPassword }, cashToken); assert.equal(created.status, 201);
       assert.equal(await prisma.user.count({ where: { email: users.engineer.email } }), 1); assert.equal(await prisma.cashUser.count({ where: { email: users.engineer.email } }), 1);
     });
@@ -117,76 +117,70 @@ async function main() {
       await new Promise(resolve => scanner.listen(0, '127.0.0.1', resolve));
       Object.assign(process.env, { FILE_SCANNER_HOST: '127.0.0.1', FILE_SCANNER_PORT: String(scanner.address().port) });
       const bytes = Buffer.from('%PDF-1.7\nfixture identity document');
-      const form = () => { const data = new FormData(); data.set('applicantType', 'individual'); data.set('applicantName', 'Synthetic Applicant'); data.set('payload', JSON.stringify({ address: 'Fixture' })); data.set('identity', new Blob([bytes], { type: 'text/html' }), 'identity.pdf'); return data; };
+      const form = (name = 'Synthetic Applicant') => { const data = new FormData(); data.set('applicantType', 'individual'); data.set('applicantName', name); data.set('payload', JSON.stringify({ address: 'Fixture' })); data.set('identity', new Blob([bytes], { type: 'text/html' }), 'identity.pdf'); return data; };
       try {
         const result = await fetch(base + '/api/v1/kyc/submissions', { method: 'POST', body: form() }); assert.equal(result.status, 201); const submission = await result.json();
         const file = await prisma.secureFile.findFirst({ where: { parentId: submission.id, scope: 'kyc' } }); assert.ok(file); assert.deepEqual(Buffer.from(file.data), bytes); assert.equal(file.mimeType, 'application/pdf');
         const documentRecord = await prisma.kycDocument.findFirst({ where: { submissionId: submission.id } });
         assert.ok(documentRecord);
         assert.equal(documentRecord.fileUrl, '/api/v1/files/private/' + file.id);
-        const route = '/kyc/submissions/' + submission.id + '/documents/' + documentRecord.id + '/file';
-        assert.equal((await call(route)).status, 401);
-        assert.equal((await call(route, 'GET', undefined, tokens.engineer)).status, 403);
-        for (const token of [tokens.ceo, tokens.manager]) {
-          const document = await fetch(base + '/api/v1' + route, { headers: { Authorization: 'Bearer ' + token } });
-          assert.equal(document.status, 200);
-          assert.equal(document.headers.get('cache-control'), 'private, no-store');
-          assert.deepEqual(Buffer.from(await document.arrayBuffer()), bytes);
-          assert.equal((await call('/files/private/' + file.id, 'GET', undefined, token)).status, 404);
-        }
-        const invalidRoute = '/kyc/submissions/' + submission.id + '/documents/' + randomBytes(16).toString('hex') + '/file';
-        assert.equal((await call(invalidRoute, 'GET', undefined, tokens.ceo)).status, 404);
-        const malformedRoute = '/kyc/submissions/' + submission.id + '/documents/invalid%2Fid/file';
-        assert.equal((await call(malformedRoute, 'GET', undefined, tokens.manager)).status, 404);
         const cashLogin = await call('/cash-auth/login', 'POST', { identifier: cashUsers.admin.email, password: cashPassword });
-        const cashResult = await fetch(base + '/api/v1/cash-kyc/submissions', { method: 'POST', body: form() }); assert.equal(cashResult.status, 201);
+        const reviewer = cashLogin.data.accessToken;
+        const prefix = '/cash-kyc/submissions/client-submissions/';
+        const route = prefix + submission.id + '/documents/' + documentRecord.id + '/file';
+        assert.equal((await call(route)).status, 401);
+        for (const token of [tokens.engineer, tokens.ceo, tokens.manager]) {
+          assert.equal((await call(route, 'GET', undefined, token)).status, 401);
+          assert.equal((await call('/files/private/' + file.id, 'GET', undefined, token)).status, 404);
+          assert.equal((await call('/kyc/submissions/' + submission.id + '/review', 'PATCH', { status: 'APPROVED' }, token)).status, 404);
+        }
+        const download = await fetch(base + '/api/v1' + route, { headers: { Authorization: 'Bearer ' + reviewer } });
+        assert.equal(download.status, 200);
+        assert.equal(download.headers.get('cache-control'), 'private, no-store');
+        assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes);
+        for (const invalid of [randomBytes(16).toString('hex'), 'invalid%2Fid']) {
+          assert.equal((await call(prefix + submission.id + '/documents/' + invalid + '/file', 'GET', undefined, reviewer)).status, 404);
+        }
+        const cashResult = await fetch(base + '/api/v1/cash-kyc/submissions', { method: 'POST', body: form() });
+        assert.equal(cashResult.status, 201);
         const cashSubmission = await cashResult.json();
-        const cashFile = await prisma.cashDocument.findFirst({ where: { parentId: cashSubmission.id } }); assert.ok(cashFile); assert.deepEqual(Buffer.from(cashFile.data), bytes);
-        assert.equal(await prisma.secureFile.count(), 1); assert.equal(await prisma.kycSubmission.count(), 1);
-        const cashRoute = '/cash-collections/documents/' + cashFile.id;
-        assert.equal((await call(cashRoute, 'GET', undefined, tokens.ceo)).status, 401);
-        assert.equal((await call('/files/private/' + cashFile.id, 'GET', undefined, tokens.ceo)).status, 404);
-        const cashDownload = await fetch(base + '/api/v1' + cashRoute, { headers: { Authorization: 'Bearer ' + cashLogin.data.accessToken } });
-        assert.equal(cashDownload.status, 200); assert.deepEqual(Buffer.from(await cashDownload.arrayBuffer()), bytes);
-        const approval = await call('/cash-kyc/submissions/' + cashSubmission.id + '/review', 'PATCH', { status: 'APPROVED' }, cashLogin.data.accessToken); assert.equal(approval.status, 200);
-        assert.equal((await call('/cash-kyc/submissions/' + cashSubmission.id + '/review', 'PATCH', { status: 'APPROVED' }, cashLogin.data.accessToken)).status, 200);
+        assert.equal(cashSubmission.id, submission.id);
+        assert.equal(await prisma.secureFile.count(), 1);
+        assert.equal(await prisma.kycSubmission.count(), 1);
+        const approval = await call(prefix + cashSubmission.id + '/review', 'PATCH', { status: 'APPROVED' }, cashLogin.data.accessToken); assert.equal(approval.status, 200);
+        assert.equal((await call(prefix + cashSubmission.id + '/review', 'PATCH', { status: 'APPROVED' }, cashLogin.data.accessToken)).status, 200);
         assert.equal(await prisma.cashClient.count({ where: { id: 'C-KYC-' + cashSubmission.id } }), 1);
         assert.equal(await prisma.cashAuditLog.count({ where: { entityId: cashSubmission.id, action: 'CASH_KYC_REVIEWED' } }), 1);
         delete process.env.FILE_SCANNER_HOST;
         assert.equal((await fetch(base + '/api/v1/kyc/submissions', { method: 'POST', body: form() })).status, 503);
         assert.equal(await prisma.kycSubmission.count(), 1);
         process.env.FILE_SCANNER_MODE = 'auto'; process.env.FILE_SCANNER_EMBEDDED = 'false';
-        const unscannedOs = await fetch(base + '/api/v1/kyc/submissions', { method: 'POST', body: form() });
+        const unscannedOs = await fetch(base + '/api/v1/kyc/submissions', { method: 'POST', body: form('Second applicant') });
         assert.equal(unscannedOs.status, 201); const unscannedOsSubmission = await unscannedOs.json();
         const unscannedOsFile = await prisma.secureFile.findFirst({ where: { parentId: unscannedOsSubmission.id } });
         assert.equal(unscannedOsFile.scanStatus, 'UNSCANNED');
         const unscannedDocument = await prisma.kycDocument.findFirst({ where: { submissionId: unscannedOsSubmission.id } });
         assert.ok(unscannedDocument);
-        const secondRoute = '/kyc/submissions/' + unscannedOsSubmission.id + '/documents/' + unscannedDocument.id + '/file';
-        const wrongSubmission = '/kyc/submissions/' + unscannedOsSubmission.id + '/documents/' + documentRecord.id + '/file';
-        assert.equal((await call(wrongSubmission, 'GET', undefined, tokens.manager)).status, 404);
+        const secondRoute = prefix + unscannedOsSubmission.id + '/documents/' + unscannedDocument.id + '/file';
+        const wrongSubmission = prefix + unscannedOsSubmission.id + '/documents/' + documentRecord.id + '/file';
+        assert.equal((await call(wrongSubmission, 'GET', undefined, reviewer)).status, 404);
         await prisma.kycDocument.update({ where: { id: unscannedDocument.id }, data: { fileUrl: documentRecord.fileUrl } });
         try {
-          assert.equal((await call(secondRoute, 'GET', undefined, tokens.ceo)).status, 404);
+          assert.equal((await call(secondRoute, 'GET', undefined, reviewer)).status, 404);
         } finally {
           await prisma.kycDocument.update({ where: { id: unscannedDocument.id }, data: { fileUrl: unscannedDocument.fileUrl } });
         }
-        const osDownload = await fetch(base + '/api/v1' + secondRoute, { headers: { Authorization: 'Bearer ' + tokens.ceo } });
+        const osDownload = await fetch(base + '/api/v1' + secondRoute, { headers: { Authorization: 'Bearer ' + reviewer } });
         assert.equal(osDownload.status, 200); assert.deepEqual(Buffer.from(await osDownload.arrayBuffer()), bytes);
         assert.equal((await call('/files/private/' + unscannedOsFile.id, 'GET', undefined, tokens.engineer)).status, 404);
-        const unscannedCash = await fetch(base + '/api/v1/cash-kyc/submissions', { method: 'POST', body: form() });
-        assert.equal(unscannedCash.status, 201); const unscannedCashSubmission = await unscannedCash.json();
-        const unscannedCashFile = await prisma.cashDocument.findFirst({ where: { parentId: unscannedCashSubmission.id } });
-        assert.equal(unscannedCashFile.scanStatus, 'UNSCANNED');
-        const cashUnscannedDownload = await fetch(base + '/api/v1/cash-collections/documents/' + unscannedCashFile.id, { headers: { Authorization: 'Bearer ' + cashLogin.data.accessToken } });
-        assert.equal(cashUnscannedDownload.status, 200); assert.deepEqual(Buffer.from(await cashUnscannedDownload.arrayBuffer()), bytes);
-        assert.equal((await call('/cash-collections/documents/' + unscannedCashFile.id, 'GET', undefined, tokens.ceo)).status, 401);
+        const retry = await fetch(base + '/api/v1/cash-kyc/submissions', { method: 'POST', body: form('Second applicant') });
+        assert.equal((await retry.json()).id, unscannedOsSubmission.id);
         const reportForm = new FormData(); reportForm.append('title', 'Scanner-disabled fixture report'); reportForm.append('documents', new Blob([bytes], { type: 'application/pdf' }), 'fixture.pdf');
         const reportUpload = await fetch(base + '/api/v1/reports/daily/upload', { method: 'POST', body: reportForm, headers: { Authorization: 'Bearer ' + tokens.engineer } });
         assert.equal(reportUpload.status, 201); const report = await reportUpload.json();
         const reportDownload = await fetch(base + '/api/v1/reports/daily/' + report.id + '/documents/' + report.documents[0].id, { headers: { Authorization: 'Bearer ' + tokens.manager } });
         assert.equal(reportDownload.status, 200); assert.deepEqual(Buffer.from(await reportDownload.arrayBuffer()), bytes);
-        assert.equal(await prisma.kycSubmission.count(), 2); assert.equal(await prisma.cashKycSubmission.count(), 2);
+        assert.equal(await prisma.kycSubmission.count(), 2); assert.equal(await prisma.cashKycSubmission.count(), 0);
       } finally { delete process.env.FILE_SCANNER_HOST; delete process.env.FILE_SCANNER_PORT; delete process.env.FILE_SCANNER_EMBEDDED; process.env.FILE_SCANNER_MODE = 'required'; await new Promise(resolve => scanner.close(resolve)); }
     });
     await check('subscription receipts are private even from the employee who uploads them', async () => {

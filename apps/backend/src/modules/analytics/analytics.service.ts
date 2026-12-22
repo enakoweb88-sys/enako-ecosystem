@@ -1,7 +1,7 @@
 import { taskAccess } from '../tasks/work-access';
 import { JwtUser } from '../../common/current-user.decorator';
 import { Injectable } from '@nestjs/common';
-import { ExpenseStatus, KycStatus, MealStatus, TaskStatus, TransactionStatus, UserStatus } from '@prisma/client';
+import { ExpenseStatus, MealStatus, TaskStatus, TransactionStatus, UserStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -15,8 +15,6 @@ export class AnalyticsService {
       revenue,
       pendingTransactions,
       expenses,
-      pendingKyc,
-      approvedKyc,
       mealTotals,
       openTasks,
       failedTransactions,
@@ -27,8 +25,6 @@ export class AnalyticsService {
       this.prisma.transaction.aggregate({ where: { status: TransactionStatus.SETTLED }, _sum: { amount: true }, _count: true }),
       this.prisma.transaction.aggregate({ where: { status: TransactionStatus.PENDING }, _sum: { amount: true }, _count: true }),
       this.prisma.expense.aggregate({ where: { status: ExpenseStatus.APPROVED }, _sum: { amount: true }, _count: true }),
-      this.prisma.kycSubmission.count({ where: { status: { in: [KycStatus.PENDING, KycStatus.UNDER_REVIEW] } } }),
-      this.prisma.kycSubmission.count({ where: { status: KycStatus.APPROVED } }),
       this.prisma.mealRecord.aggregate({
         where: { status: MealStatus.ATE },
         _sum: { totalAmount: true, companyAmount: true, employeeAmount: true },
@@ -44,7 +40,6 @@ export class AnalyticsService {
       revenue,
       transactions: { pending: pendingTransactions, failed: failedTransactions },
       expenses,
-      kyc: { pending: pendingKyc, approved: approvedKyc },
       meals: mealTotals,
       tasks: { open: openTasks },
       support: { unassignedTickets },

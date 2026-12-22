@@ -20,11 +20,10 @@ export class AdminService {
 
   async getOverview(user: JwtUser) {
     if (!['CEO', 'MANAGER'].includes(user.role)) throw new ForbiddenException('HR administration permission required');
-    const [totalStaff, activeStaff, leaveRequests, pendingKyc, recentStaff] = await Promise.all([
+    const [totalStaff, activeStaff, leaveRequests, recentStaff] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.user.count({ where: { status: 'ACTIVE' } }),
       this.prisma.leaveRequest.findMany({ orderBy: { createdAt: 'desc' }, take: 10 }),
-      this.prisma.kycSubmission.count({ where: { status: 'PENDING' } }),
       this.prisma.user.findMany({
         take: 5,
         orderBy: { createdAt: 'desc' },
@@ -47,7 +46,6 @@ export class AdminService {
       employeeSatisfaction: null,
       leaveUtilization: `${Math.round((onLeave / (activeStaff || 1)) * 100)}%`,
       recentStaff: recentStaff.map(staff => new StaffDirectoryResponseDto(staff)),
-      pendingKyc
     };
   }
 

@@ -153,7 +153,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
           <form onSubmit={handleSubmit} className="space-y-4">
             {(otpMode || passwordResetMode) ? (
               <>
-                <p className="text-sm text-[#5f5e5e]">{passwordResetMode ? 'Reset your password with a code sent to your Cash account email. Codes expire after 10 minutes.' : 'Sign in with a one-time code sent to your Cash account email. Codes expire after 10 minutes.'}</p>
+                <p className="text-sm text-[#5f5e5e]">{passwordResetMode ? 'Reset your password with a code sent to your Cash account email. Codes expire after 10 minutes.' : 'Enter the code or click Log in in your ENAKO OTC email. Both expire after 5 minutes.'}</p>
                 <div className="space-y-1.5">
                   <label htmlFor="otp-email" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">Cash account email *</label>
                   <input id="otp-email" type="email" required value={otpEmail} onChange={e => setOtpEmail(e.target.value)} disabled={otpSent} placeholder="name@example.com" className="block w-full h-12 px-3 border border-[#e5e5e5] bg-white text-sm focus:border-[#0891b2] focus:outline-none" />

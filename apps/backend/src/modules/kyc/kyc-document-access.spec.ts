@@ -4,20 +4,20 @@ import { Reflector } from '@nestjs/core';
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'crypto';
 import { Response } from 'express';
-import { JwtAuthGuard } from '../../common/jwt-auth.guard';
-import { RolesGuard } from '../../common/roles.guard';
-import { AuthService } from '../auth/auth.service';
+import { CashAccessGuard } from '../cash-collections/cash-access.guard';
+import { CashKycController } from '../cash-collections/cash-kyc.controller';
+import { CASH_PERMISSION } from '../cash-collections/cash-access';
 import { SecureFilesService } from '../files/secure-files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { KycController } from './kyc.controller';
-import { KycService } from './kyc.service';
+
 
 jest.mock('@supabase/supabase-js', () => ({ createClient: jest.fn() }));
 
 const host = 'https://fixture.supabase.co';
 const legacy = host + '/storage/v1/object/public/kyc-documents/folder/synthetic%20document.pdf';
 const bytes = Buffer.from('%PDF-1.7 synthetic');
-const principal = (role: string) => ({ sub: 'fixture-actor', email: 'fixture@example.invalid', role });
+const principal = (role: string): any => ({ app: 'cash', cashLevel: role === 'CEO' ? 'ceo' : role === 'MANAGER' ? 'administrator' : 'operator', sub: 'fixture-actor', email: 'fixture@example.invalid', role });
 
 function fixture(reference = '/api/v1/files/private/fixture-file', scope = 'kyc', parentId = 'parent') {
   const row = { id: 'fixture-file', ownerId: null, scope, parentId, scanStatus: 'CLEAN', expiresAt: null,
@@ -26,23 +26,23 @@ function fixture(reference = '/api/v1/files/private/fixture-file', scope = 'kyc'
     where.id === row.id && (!where.scope || where.scope === row.scope) &&
     (!where.parentId || where.parentId === row.parentId) && where.NOT?.scope !== row.scope ? row : null);
   const findDocument = jest.fn(async (submission, id) => submission === 'parent' && id === 'document'
-    ? { fileUrl: reference, fileName: row.fileName } : null);
+    ? { fileUrl: reference, mimeType: row.mimeType, fileName: row.fileName } : null);
   const fixtureSettings: Record<string, string> = { SUPABASE_URL: host, SUPABASE_SERVICE_ROLE_KEY: 'synthetic-key' };
   const config = { get: (key: string) => fixtureSettings[key] } as unknown as ConfigService;
   const files = new SecureFilesService({ secureFile: { findUnique } } as unknown as PrismaService, config);
   const read = jest.spyOn(files, 'read');
-  const controller = new KycController({ findDocument } as unknown as KycService, config, files);
+  const controller = new CashKycController(null!, { kycDocument: { findFirst: ({ where }: any) => findDocument(where.submissionId, where.id) } } as any, files, config);
   const headers = new Map();
   const send = jest.fn();
   const response = { setHeader: (name: string, value: string) => headers.set(name, value), send } as unknown as Response;
   return { controller, response, headers, send, findDocument, read, files };
 }
 
-describe('OS KYC authenticated document broker', () => {
+describe('OTC KYC authenticated document broker', () => {
   it.each(['CEO', 'MANAGER'])('binds the real %s principal and returns current SecureFile bytes', async role => {
     const f = fixture(), user = principal(role);
     await f.controller.documentFile('parent', 'document', user, f.response);
-    expect(f.read).toHaveBeenCalledWith('fixture-file', user, { scope: 'kyc', parentId: 'parent' });
+    expect(f.read).toHaveBeenCalledWith('fixture-file', { ...user, role: '' }, { scope: 'kyc', parentId: 'parent' }, true);
     expect(f.send).toHaveBeenCalledWith(bytes);
     expect(f.headers.get('Cache-Control')).toBe('private, no-store');
     expect(f.headers.get('Content-Disposition')).toMatch(/^attachment/);
@@ -56,17 +56,17 @@ describe('OS KYC authenticated document broker', () => {
     const request = { headers: {}, user: principal('EMPLOYEE') };
     const context = {
       getHandler: () => controller.documentFile,
-      getClass: () => KycController,
+      getClass: () => CashKycController,
       switchToHttp: () => ({ getRequest: () => request }),
     } as unknown as ExecutionContext;
-    const validateAccessToken = jest.fn();
-    const guard = new JwtAuthGuard({ validateAccessToken } as unknown as AuthService);
+    const guard = new CashAccessGuard(null!, null!, new Reflector());
     await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 401 });
-    expect(validateAccessToken).not.toHaveBeenCalled();
-    expect(new RolesGuard(new Reflector()).canActivate(context)).toBe(false);
+    expect(Reflect.getMetadata(CASH_PERMISSION, controller.documentFile)).toBe('kyc.manage');
+    expect(KycController.prototype).not.toHaveProperty('documentFile');
+    expect(KycController.prototype).not.toHaveProperty('review');
   });
 
-  it.each([principal('EMPLOYEE'), { ...principal('MANAGER'), cashLevel: 'administrator' }])('denies unrelated principals before lookup', async user => {
+  it.each([principal('EMPLOYEE'), { ...principal('CEO'), app: 'os' }])('denies unrelated principals before lookup', async user => {
     const f = fixture();
     await expect(f.controller.documentFile('parent', 'document', user, f.response)).rejects.toMatchObject({ status: 403 });
     expect(f.findDocument).not.toHaveBeenCalled();

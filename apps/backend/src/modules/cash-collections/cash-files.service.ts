@@ -23,7 +23,7 @@ export class CashFilesService {
   async read(id: string, user: CashPrincipal) {
     const file = await this.prisma.cashDocument.findUnique({ where: { id } });
     const executive = ['administrator', 'ceo', 'coo', 'accountant'].includes(user.cashLevel);
-    const permitted = file?.scope === 'otc-payment' ? executive || file.ownerId === user.sub : user.cashLevel === 'administrator' || file?.ownerId === user.sub;
+    const permitted = file?.scope === 'kyc' ? ['administrator', 'ceo'].includes(user.cashLevel) : file?.scope === 'otc-payment' ? executive || file.ownerId === user.sub : user.cashLevel === 'administrator' || file?.ownerId === user.sub;
     if (!file || !readableDocumentScanStatus(file.scanStatus, this.config) || (file.expiresAt && file.expiresAt <= new Date()) || !permitted) throw new NotFoundException('Cash document unavailable');
     if (createHash('sha256').update(file.data).digest('hex') !== file.sha256) throw new ServiceUnavailableException('Cash document integrity check failed');
     return file;

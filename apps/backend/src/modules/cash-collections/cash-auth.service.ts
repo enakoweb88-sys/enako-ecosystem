@@ -54,7 +54,7 @@ export class CashAuthService {
     if (!account || !level || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) return { success: true };
 
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     await this.prisma.$transaction(async tx => {
       await tx.cashOtpChallenge.deleteMany({ where: { cashUserId: account.id } });
       await tx.cashOtpChallenge.create({ data: { cashUserId: account.id, purpose: 'login', codeHash: this.otpDigest(account.id, code), expiresAt } });

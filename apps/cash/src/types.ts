@@ -91,6 +91,7 @@ export interface FxTransaction {
 }
 
 export interface KycSubmission {
+  legacyCash?: boolean;
   id: string;
   origin?: 'cash' | 'os';
   applicantName: string;

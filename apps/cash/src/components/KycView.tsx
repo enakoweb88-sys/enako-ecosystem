@@ -119,7 +119,7 @@ export const KycView: React.FC<KycViewProps> = ({ user, onShowToast, onAutoCreat
   const handleReviewDecision = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedApplicant || !reviewStatus) {
-      onShowToast('Please select a decision status (APPROVED or REJECTED).', 'error');
+      onShowToast('Please select a review status.', 'error');
       return;
     }
 
@@ -133,7 +133,7 @@ export const KycView: React.FC<KycViewProps> = ({ user, onShowToast, onAutoCreat
       const ok = await reviewRemoteKycSubmission(selectedApplicant.id, {
         status: reviewStatus,
         rejectionReason: reviewStatus === 'REJECTED' ? rejectionReason : undefined,
-      });
+      }, selectedApplicant.legacyCash);
 
       if (ok) {
         if (reviewStatus === 'APPROVED' && onAutoCreateClient) {
@@ -148,7 +148,7 @@ export const KycView: React.FC<KycViewProps> = ({ user, onShowToast, onAutoCreat
         onShowToast('Failed to record KYC review decision.', 'error');
       }
     } catch (err) {
-      onShowToast('Error submitting KYC decision.', 'error');
+      onShowToast(err instanceof Error ? err.message : 'Error submitting KYC decision.', 'error');
     } finally {
       setSubmittingReview(false);
     }
@@ -298,12 +298,16 @@ export const KycView: React.FC<KycViewProps> = ({ user, onShowToast, onAutoCreat
           )}
         </div>
 
-        {selectedApplicant.origin === 'os' ? <div className="bg-slate-50 p-4 border border-slate-200 text-sm text-slate-700">This record is stored in the ENAKO OS database. Cash has read-only access to its details and documents; review decisions remain in ENAKO OS.</div> : <form onSubmit={handleReviewDecision} className="bg-white p-6 border border-[#0891b2]/40 shadow-xs space-y-4">
+        {selectedApplicant.status === 'APPROVED' ? <p>Verified and approved</p> : <form onSubmit={handleReviewDecision} className="bg-white p-6 border border-[#0891b2]/40 shadow-xs space-y-4">
           <h4 className="text-xs font-bold text-[#1a1c1c] uppercase tracking-wider border-b border-[#e5e5e5] pb-2">
             Record Compliance Decision
           </h4>
 
-          <div className="flex gap-6 pt-2">
+          <div className="flex flex-wrap gap-6 pt-2">
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+              <input type="radio" name="decision" checked={reviewStatus === 'UNDER_REVIEW'} onChange={() => setReviewStatus('UNDER_REVIEW')} />
+              UNDER REVIEW
+            </label>
             <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#166534]">
               <input
                 type="radio"
@@ -523,7 +527,7 @@ export const KycView: React.FC<KycViewProps> = ({ user, onShowToast, onAutoCreat
                         onClick={() => {
                           setSelectedApplicant(item);
                           setDocumentError('');
-                          setReviewStatus(item.status || 'APPROVED');
+                          setReviewStatus('');
                           setRejectionReason(item.rejectionReason || '');
                         }}
                         className="px-3 py-1.5 bg-[#0891b2] hover:bg-[#0e7490] text-white text-[10px] font-bold uppercase tracking-wider transition-colors shadow-xs cursor-pointer flex items-center gap-1.5 ml-auto"

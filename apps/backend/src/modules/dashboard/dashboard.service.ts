@@ -3,7 +3,6 @@ import { Injectable } from '@nestjs/common';
 import {
   ExpenseStatus,
   GoalStatus,
-  KycStatus,
   MealStatus,
   RoleName,
   TaskStatus,
@@ -41,7 +40,6 @@ export class DashboardService {
       applications,
       stats,
       tasks,
-      kycSubmissions
     ] = await Promise.all([
       // 1. Users (Smart fuzzy search in JS to handle omitted letters and spaces)
       this.prisma.user.findMany({
@@ -143,8 +141,6 @@ export class DashboardService {
         },
         take: 3
       }),
-      // 12. KYC Submissions
-      (isManagement || isSupport || role === 'BD') ? this.prisma.kycSubmission.findMany() : Promise.resolve([]),
     ]);
 
     const qLower = searchStr.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -166,11 +162,7 @@ export class DashboardService {
       return isSubsequence(qLower, name) || isSubsequence(qLower, email) || isSubsequence(qLower, title);
     }).slice(0, 5);
 
-    const smartKyc = kycSubmissions.filter(k => {
-      const name = (k.applicantName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const email = (k.email || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      return isSubsequence(qLower, name) || isSubsequence(qLower, email);
-    }).slice(0, 5);
+
 
     return [
       ...smartUsers.map(u => ({ 
@@ -190,7 +182,6 @@ export class DashboardService {
       ...applications.map(a => ({ id: a.id, type: 'APPLICATION', title: a.applicantName, subtitle: `Track: ${a.type}`, link: a.type === 'SCHOLARSHIP' ? '/app/outreach/scholarships' : '/app/outreach/applications' })),
       ...stats.map(s => ({ id: s.id, type: 'IMPACT STAT', title: s.label, subtitle: `Value: ${s.value}`, link: '/app/outreach/stats' })),
       ...tasks.map(t => ({ id: t.id, type: 'TASK', title: t.title, subtitle: `Status: ${t.status}`, link: '/app/tasks' })),
-      ...smartKyc.map(k => ({ id: k.id, type: 'KYC SUBMISSION', title: k.applicantName, subtitle: `Email: ${k.email || 'N/A'} • Status: ${k.status}`, link: '/app/kyc' }))
     ];
   }
 
@@ -204,8 +195,6 @@ export class DashboardService {
       flaggedTransactions,
       approvedExpenses,
       pendingExpenses,
-      pendingKyc,
-      approvedKyc,
       mealTotals,
       openTasks,
       doneTasks,
@@ -235,10 +224,7 @@ export class DashboardService {
         _sum: { amount: true },
         _count: true,
       }),
-      this.prisma.kycSubmission.count({
-        where: { status: { in: [KycStatus.PENDING, KycStatus.UNDER_REVIEW] } },
-      }),
-      this.prisma.kycSubmission.count({ where: { status: KycStatus.APPROVED } }),
+
       this.prisma.mealRecord.aggregate({
         where: { status: MealStatus.ATE },
         _sum: { totalAmount: true, companyAmount: true, employeeAmount: true },
@@ -255,7 +241,6 @@ export class DashboardService {
       revenue,
       transactions: { pending: pendingTransactions, flagged: flaggedTransactions },
       expenses: { approved: approvedExpenses, pending: pendingExpenses },
-      kyc: { pending: pendingKyc, approved: approvedKyc },
       meals: mealTotals,
       tasks: { open: openTasks, done: doneTasks },
       goals: { active: activeGoals, completed: completedGoals },

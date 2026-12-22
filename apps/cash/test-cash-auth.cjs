@@ -70,7 +70,7 @@ test('Cash administrators never perform an OS login or receive OS credentials, e
 });
 
 test('restore revalidates the server session and clears rejected credentials', async () => {
-  const s=setup(async()=>response(false,{}));s.session.set('enako_cash_session_v1','fixture-expired-token');assert.equal(await s.api.restoreCashSession(),null);assert.equal(s.session.size,0);
+  const s=setup(async()=>({...response(false,{}),status:401}));s.session.set('enako_cash_session_v1','fixture-expired-token');assert.equal(await s.api.restoreCashSession(),null);assert.equal(s.session.size,0);
 });
 
 test('logout clears local credentials immediately and sends the captured session for revocation', async () => {
@@ -96,4 +96,11 @@ test('OS titles and executive email do not grant cash permissions', () => {
   const p=setup(async()=>{throw Error('no network');});const source=fs.readFileSync(path.join(__dirname,'src/utils/permissions.ts'),'utf8');
   const context={exports:{},require:()=>({})};vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,context);
   const permissions=context.exports;assert.equal(permissions.canManageCollectors({role:'CEO',email:'ceo@example.invalid'}),false);assert.equal(permissions.canManageCollectors({cashLevel:'administrator'}),true);assert.equal(permissions.canManageCollectors({cashLevel:'operator'}),false);
+});
+
+test('network loss does not discard a signed-in session', async () => {
+  const s = setup(async () => { throw Error('offline'); });
+  s.session.set('enako_cash_session_v1', 'fixture');
+  assert.equal(await s.api.restoreCashSession(), undefined);
+  assert.equal(s.session.size, 1);
 });

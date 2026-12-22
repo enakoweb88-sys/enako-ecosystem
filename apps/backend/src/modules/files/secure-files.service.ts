@@ -42,7 +42,7 @@ export class SecureFilesService {
     if (user.cashLevel && allowCashKyc && file.scope === 'kyc') allowed = ['administrator', 'ceo'].includes(user.cashLevel);
     if (!user.cashLevel && file.scope !== 'cash') {
       if (file.scope === 'subscription') allowed = canReadSubscriptionReceipts(user.role);
-      else if (file.scope === 'kyc') allowed = isLeadership;
+      else if (file.scope === 'kyc') allowed = false;
       else if (file.scope === 'donation') allowed = isLeadership || user.role === 'OUTREACH_MANAGER';
       else allowed = isLeadership || file.ownerId === user.sub;
     }

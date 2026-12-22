@@ -584,7 +584,7 @@ export default function ClientKycForm() {
   };
 
   const submit = async () => {
-    if (!validateCurrentView()) return;
+    if (loading || !validateCurrentView()) return;
     setLoading(true);
     try {
       const envApiUrl = import.meta.env.VITE_API_URL as string | undefined;
@@ -619,14 +619,14 @@ export default function ClientKycForm() {
         }
       });
 
-      const res = await fetch(`${API_BASE}/kyc/submissions`, {
+      const res = await fetch(`${API_BASE}/cash-kyc/submissions`, {
         method: 'POST',
         body: formData,
       });
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error((err instanceof Error ? err.message : undefined) ?? `Submission failed (${res.status})`);
+        throw new Error(typeof err.message === 'string' ? err.message : `Submission failed (${res.status})`);
       }
 
       // Ensure we actually hit an API, not a Vercel 200 OK index.html fallback
@@ -638,9 +638,9 @@ export default function ClientKycForm() {
       await res.json(); // ensure it parses
 
       setSubmitted(true);
-      localStorage.removeItem(config.storageKey);
+      try { localStorage.removeItem(config.storageKey); } catch { /* The server already confirmed receipt. */ }
     } catch (err: unknown) {
-      alert((err instanceof Error ? err.message : undefined) ?? 'Submission failed. Please try again.');
+      alert(err instanceof Error && !(err instanceof TypeError || err instanceof SyntaxError) ? err.message : 'We could not confirm receipt. Check your connection and retry with the same details and files. This will not create a second application.');
     } finally {
       setLoading(false);
     }

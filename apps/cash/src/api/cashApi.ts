@@ -433,13 +433,14 @@ export async function verifyCashLoginCode(email: string, code: string): Promise<
     return { success: true, user: data.user };
   } catch { clearCashSession(); return { success: false, error: 'Could not reach Cash authentication. Check Cloudflare Access and your connection.' }; }
 }
-export async function restoreCashSession(): Promise<CashProfile | null> {
+export async function restoreCashSession(): Promise<CashProfile | null | undefined> {
   if (!hasCashSession()) return null;
   try {
     const res = await cashFetch(API_BASE_URL + '/cash-auth/me', { headers: cashHeaders(), cache: 'no-store' });
-    if (!res.ok) { clearCashSession(); return null; }
+    if (res.status === 401 || res.status === 403) { clearCashSession(); return null; }
+    if (!res.ok) return undefined;
     return await res.json();
-  } catch { clearCashSession(); return null; }
+  } catch { return undefined; }
 }
 export async function logoutCashSession(): Promise<void> {
   const headers = cashHeaders(), authenticated = hasCashSession();
@@ -453,7 +454,7 @@ const REAL_DATABASE_KYC_RECORDS: any[] = [];
 export async function fetchKycDocument(fileUrl: string, signal?: AbortSignal): Promise<Blob> {
   const url = new URL(fileUrl, new URL(API_BASE_URL).origin);
   if (url.origin !== new URL(API_BASE_URL).origin || url.username || url.password || url.search || url.hash ||
-      !(/^\/api\/v1\/cash-collections\/documents\/[a-zA-Z0-9-]+$/.test(url.pathname) || /^\/api\/v1\/cash-kyc\/submissions\/os-submissions\/[a-zA-Z0-9-]+\/documents\/[a-zA-Z0-9-]+\/file$/.test(url.pathname))) {
+      !(/^\/api\/v1\/cash-collections\/documents\/[a-zA-Z0-9-]+$/.test(url.pathname) || /^\/api\/v1\/cash-kyc\/submissions\/client-submissions\/[a-zA-Z0-9-]+\/documents\/[a-zA-Z0-9-]+\/file$/.test(url.pathname))) {
     throw new Error('This legacy document requires the approved Cash document migration');
   }
   const response = await cashFetch(url.href, { headers: cashHeaders(), signal });
@@ -471,7 +472,7 @@ export async function fetchRemoteKycSubmissions(params?: {
   if (params?.search) q.append('search', params.search);
   if (params?.limit) q.append('limit', String(params.limit || 100));
 
-  const response = await cashFetch(API_BASE_URL + '/cash-kyc/submissions/os-submissions?' + q.toString(), { headers: getAuthHeaders() });
+  const response = await cashFetch(API_BASE_URL + '/cash-kyc/submissions/client-submissions?' + q.toString(), { headers: getAuthHeaders() });
   if (!response.ok) throw new Error('KYC records could not be loaded. Check management access.');
   const sourceList = await response.json();
   if (!Array.isArray(sourceList)) throw new Error('Invalid KYC response');
@@ -485,7 +486,7 @@ export async function fetchRemoteKycSubmissions(params?: {
 
     return {
       id: String(item.id || item._id || `KYC-${Math.floor(Math.random() * 10000)}`),
-      origin: item.origin === 'os' ? 'os' : 'cash',
+      origin: 'cash', legacyCash: item.origin === 'legacy',
       applicantName: item.applicantName || item.fullName || item.name || item.username || item.email || 'Registered User',
       applicantType: (item.applicantType || item.role || item.userType || 'INDIVIDUAL').toUpperCase(),
       email: item.email || item.personalEmail || '',
@@ -529,9 +530,9 @@ export async function fetchRemoteKycSubmissions(params?: {
 
 export async function reviewRemoteKycSubmission(
   id: string,
-  reviewData: { status: string; rejectionReason?: string }
+  reviewData: { status: string; rejectionReason?: string }, legacyCash = false
 ): Promise<boolean> {
-  const response = await cashFetch(API_BASE_URL + '/cash-kyc/submissions/' + encodeURIComponent(id) + '/review', { method: 'PATCH', headers: getAuthHeaders(), body: JSON.stringify(reviewData) });
+  const response = await cashFetch(API_BASE_URL + '/cash-kyc/submissions/' + (legacyCash ? '' : 'client-submissions/') + encodeURIComponent(id) + '/review', { method: 'PATCH', headers: getAuthHeaders(), body: JSON.stringify(reviewData) });
   if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error.message || 'KYC review was not saved'); }
   return true;
 }

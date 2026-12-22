@@ -40,7 +40,7 @@ import {
   createRemoteClient,
   createRemoteCollector,
   deleteRemoteCollector,
-  authenticatePortalUser, verifyCashLoginCode, restoreCashSession, logoutCashSession, CashProfile
+  authenticatePortalUser, verifyCashLoginCode, hasCashSession, restoreCashSession, logoutCashSession, CashProfile
 } from './api/cashApi';
 import { generateReceiptPdfBase64 } from './utils/exportUtils';
 import { beginCashSession, LAST_ACTIVITY_KEY, watchCashInactivity } from './utils/idleSession';
@@ -107,6 +107,8 @@ export default function App() {
   };
   const returnToTrades = () => setCurrentView(isCooUser(user) ? 'coo-dashboard' : 'daily-trades');
 
+  // Capture the email fragment before the dashboard router replaces it.
+  const loginLink = React.useRef(new URLSearchParams(window.location.hash.slice(1)));
   // Sync currentView with localStorage and URL hash
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -376,12 +378,23 @@ export default function App() {
   useEffect(() => {
     let active = true;
     const restore = async () => {
+      const link = loginLink.current;
+      if (link.has('otc-login') && !hasCashSession()) {
+        const email = link.get('otc-login') || '';
+        const code = link.get('code') || '';
+        loginLink.current = new URLSearchParams();
+        if (!/^\d{6}$/.test(code) || !email || email.length > 254) return;
+        const result = await handleOtpLogin(email, code);
+        if (!result.success) showToast('Login link unavailable. Request a new code or sign in manually.', 'error');
+        return;
+      }
+      loginLink.current = new URLSearchParams();
       const profile = await restoreCashSession();
-      if (!active) return;
+      if (!active || profile === undefined) return;
       if (profile) acceptProfile(profile);
       else { setUser(INITIAL_USER); setAccounts([]); setCollections([]); setClients([]); }
     };
-    void restore();
+    queueMicrotask(() => { if (active) void restore(); });
     const timer = window.setInterval(restore, 30000);
     return () => { active = false; window.clearInterval(timer); };
   }, []);
@@ -390,7 +403,7 @@ export default function App() {
     if (!user.isLoggedIn) return;
     return watchCashInactivity(() => {
       handleLogout();
-      setToastMessage({ text: 'Signed out after 2 minutes of inactivity. Please sign in again.', type: 'info' });
+      setToastMessage({ text: 'Signed out after 5 minutes of inactivity. Please sign in again.', type: 'info' });
     });
   }, [user.isLoggedIn, handleLogout]);
 

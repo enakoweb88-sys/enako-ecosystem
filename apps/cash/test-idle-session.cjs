@@ -38,9 +38,9 @@ function setup(saved) {
   };
 }
 
-test('expires at two minutes and removes its timer', () => {
+test('expires at five minutes and removes its timer', () => {
   const s = setup();
-  s.advance(119999);
+  s.advance(299999);
   assert.equal(s.expired, 0);
   s.advance(1);
   assert.equal(s.expired, 1);
@@ -53,13 +53,13 @@ test('user activity extends the deadline', () => {
   s.window.dispatch('keydown');
   s.advance(90000);
   assert.equal(s.expired, 0);
-  s.advance(30000);
+  s.advance(210000);
   assert.equal(s.expired, 1);
 });
 
 test('reload preserves an existing deadline', () => {
   const s = setup(950000);
-  s.advance(69999);
+  s.advance(249999);
   assert.equal(s.expired, 0);
   s.advance(1);
   assert.equal(s.expired, 1);
@@ -67,14 +67,14 @@ test('reload preserves an existing deadline', () => {
 
 test('returning after suspended timers cannot revive an expired session', () => {
   const s = setup();
-  s.advance(120001, false);
+  s.advance(300001, false);
   s.window.dispatch('pointerdown');
   assert.equal(s.expired, 1);
 });
 
 test('visibility checks expire a background session without renewing it', () => {
   const s = setup();
-  s.advance(120000, false);
+  s.advance(300000, false);
   s.document.dispatch('visibilitychange');
   assert.equal(s.expired, 1);
 });
@@ -93,7 +93,7 @@ test('other tab activity extends the session and logout ends it', () => {
 test('cleanup removes listeners and pending expiration', () => {
   const s = setup();
   s.stop();
-  s.advance(150000);
+  s.advance(350000);
   s.window.dispatch('pointerdown');
   assert.equal(s.expired, 0);
   assert.equal(s.timers.size, 0);

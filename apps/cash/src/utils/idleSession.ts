@@ -1,4 +1,4 @@
-export const IDLE_TIMEOUT_MS = 2 * 60 * 1000;
+export const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 export const LAST_ACTIVITY_KEY = 'enako_cash_last_activity';
 
 export function beginCashSession() {
