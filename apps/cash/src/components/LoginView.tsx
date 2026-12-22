@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ShieldCheck, AlertCircle, Eye, EyeOff, Building, Phone, User, Mail, Lock, Key } from 'lucide-react';
 import { CollectorUser } from '../types';
-import { requestCashLoginCode, requestCashPasswordResetCode, resetCashPassword } from '../api/cashApi';
+import { getCashLoginHint, requestCashLoginCode, requestCashPasswordResetCode, resetCashPassword } from '../api/cashApi';
 
 interface LoginViewProps {
   onLogin: (credentials: { emailOrPhone: string; password?: string; role?: string; remember: boolean }) => Promise<{ success: boolean; error?: string }>;
@@ -11,7 +11,7 @@ interface LoginViewProps {
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSignUp, currentUser }) => {
-  type LoginRole = '' | 'CEO' | 'COO' | 'SENIOR' | 'COLLECTOR';
+  type LoginRole = '' | 'CEO' | 'COO' | 'ADMIN' | 'OPERATIONS' | 'ACCOUNTANT' | 'SENIOR' | 'COLLECTOR';
   const [loginRole, setLoginRole] = useState<LoginRole>('');
 
   // Credentials are intentionally blank. Never expose privileged credentials in the UI.
@@ -33,6 +33,21 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const usesEmail = !!loginRole && !['SENIOR', 'COLLECTOR'].includes(loginRole);
+  React.useEffect(() => {
+    if (loginRole || otpMode || passwordResetMode) return;
+    const controller = new AbortController();
+    getCashLoginHint(controller.signal).then(hint => {
+      if (!hint || controller.signal.aborted) return;
+      const roles = { ceo: 'CEO', coo: 'COO', administrator: 'ADMIN', operations: 'OPERATIONS', accountant: 'ACCOUNTANT', operator: 'COLLECTOR' } as const;
+      if (!Object.prototype.hasOwnProperty.call(roles, hint.cashLevel)) return;
+      const role = roles[hint.cashLevel];
+      setLoginRole(role);
+      if (role === 'COLLECTOR') setPhoneOrTerminal(hint.email);
+      else setEmail(hint.email);
+    }).catch(() => { /* Manual sign-in remains available without a verified hint. */ });
+    return () => controller.abort();
+  }, [loginRole, otpMode, passwordResetMode]);
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isLoading || (!loginRole && !otpMode)) return;
@@ -69,16 +84,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
         setIsLoading(false);
         return;
       }
-      if (loginRole === 'CEO' || loginRole === 'COO') {
+      if (usesEmail) {
         const trimmedEmail = email.trim().toLowerCase();
         const res = await onLogin({
           emailOrPhone: trimmedEmail,
           password,
-          role: loginRole === 'COO' ? 'Chief Operating Officer' : 'Chief Executive Officer',
+          role: loginRole,
           remember: true,
         });
         if (!res.success) {
-          setErrorMsg(res.error || 'Invalid executive credentials.');
+          setErrorMsg(res.error || 'Invalid account credentials.');
         }
       } else {
         // Collector / Senior Cash Officer Login (Phone/Terminal ID/Email + PIN)
@@ -181,17 +196,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
                 <option value="">Select your account type</option>
                 <option value="CEO">Chief Executive Officer</option>
                 <option value="COO">Chief Operating Officer</option>
+                <option value="ADMIN">Cash Administrator</option>
+                <option value="OPERATIONS">Operations Officer</option>
+                <option value="ACCOUNTANT">Accountant</option>
                 <option value="SENIOR">Senior Cash Officer</option>
                 <option value="COLLECTOR">Field Cash Collector</option>
               </select>
             </div>
 
             {/* Fields for CEO / Executive Manager */}
-            {!loginRole ? null : loginRole === 'CEO' || loginRole === 'COO' ? (
+            {!loginRole ? null : usesEmail ? (
               <>
                 <div className="space-y-1.5">
                   <label htmlFor="email" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">
-                    {loginRole === 'COO' ? 'COO email' : 'CEO email'} *
+                    {loginRole + " email"} *
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5f5e5e]" />
@@ -294,7 +312,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
               )}
             </button>}
           </form>
-          {!passwordResetMode && <button type="button" disabled={isLoading} onClick={() => { setOtpMode(!otpMode); setPasswordResetMode(false); setNewPassword(''); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); if (!otpMode) setOtpEmail(loginRole === 'CEO' || loginRole === 'COO' ? email : phoneOrTerminal.includes('@') ? phoneOrTerminal : ''); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">
+          {!passwordResetMode && <button type="button" disabled={isLoading} onClick={() => { setOtpMode(!otpMode); setPasswordResetMode(false); setNewPassword(''); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); if (!otpMode) setOtpEmail(usesEmail ? email : phoneOrTerminal.includes('@') ? phoneOrTerminal : ''); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">
             {otpMode ? 'Back to sign-in' : 'Sign in with a one-time email code'}
           </button>}
           {!otpMode && !passwordResetMode && loginRole === 'CEO' && <button type="button" disabled={isLoading} onClick={() => { setPasswordResetMode(true); setOtpSent(false); setOtpCode(''); setErrorMsg(null); setOtpNotice(null); setOtpEmail(email); }} className="w-full text-xs font-bold text-[#087f98] hover:underline">Forgot password?</button>}

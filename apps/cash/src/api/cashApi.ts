@@ -363,6 +363,15 @@ export const clearCashSession = () => { sessionStorage.removeItem(CASH_TOKEN); s
 const cashHeaders = (): Record<string, string> => ({ 'Content-Type': 'application/json', ...(sessionStorage.getItem(CASH_TOKEN) ? { Authorization: 'Bearer ' + sessionStorage.getItem(CASH_TOKEN) } : {}) });
 const getAuthHeaders = cashHeaders;
 async function cashFetch(url: string, options: RequestInit = {}) { return fetch(url, { ...options, credentials: 'same-origin', cache: 'no-store' }); }
+export async function getCashLoginHint(signal: AbortSignal) {
+  const response = await cashFetch(API_BASE_URL + '/cash-auth/login-hint', { signal, redirect: 'error' });
+  if (!response.ok || !response.headers.get('content-type')?.includes('json')) return;
+  const hint = await response.json();
+  if (typeof hint?.email === 'string' && typeof hint.cashLevel === 'string') {
+    return hint as Pick<CashProfile, 'email' | 'cashLevel'>;
+  }
+}
+
 export async function authenticatePortalUser(identifier: string, password: string): Promise<{ success: boolean; user?: CashProfile; error?: string }> {
   clearCashSession();
   try {
