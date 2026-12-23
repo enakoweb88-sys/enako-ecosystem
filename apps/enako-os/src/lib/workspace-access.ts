@@ -12,6 +12,7 @@ export function isAccountantWorkspace(user: WorkspaceUser | null | undefined) {
 export function canAccessSidebarCategory(user: WorkspaceUser | null | undefined, category: string) {
   const role = (user?.role || '').toUpperCase();
   if (category === 'team') return role === 'CEO' || role === 'MANAGER';
+  if (category === 'secrets') return role === 'CTO';
   if (isAccountantWorkspace(user) && ['websites', 'security'].includes(category)) return false;
   return true;
 }

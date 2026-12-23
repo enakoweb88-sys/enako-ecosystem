@@ -34,6 +34,7 @@ import KpiManagement from './pages/KpiManagement';
 import DashboardLayout from './layouts/DashboardLayout';
 import WebsitesPage from './pages/WebsitesPage';
 import PasswordsAndKeys from './pages/PasswordsAndKeys';
+import Secrets from './pages/Secrets';
 
 // Digital Marketing Pages
 import SocialAccounts from './pages/marketing/SocialAccounts';
@@ -110,6 +111,7 @@ export default function App() {
             ))}
             <Route path="documents" element={<DocumentLibrary />} />
             <Route path="passwords-and-keys" element={<PasswordsAndKeys />} />
+            <Route path="secrets" element={<ProtectedRoute roles={['CTO']}><Secrets /></ProtectedRoute>} />
             <Route path="marketer/leads" element={<MarketerLeads />} />
             <Route path="marketer/territory" element={<MarketerTerritory />} />
             <Route path="marketer/performance" element={<MarketerPerformance />} />

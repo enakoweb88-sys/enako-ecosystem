@@ -3,6 +3,11 @@ import { test } from 'node:test';
 import { canAccessSidebarCategory, isAccountantWorkspace } from './workspace-access';
 
 const accountant = { role: 'EMPLOYEE', title: 'Accountant', department: 'Finance' };
+test('only CTO sees the Secrets rail category', () => {
+  for (const role of ['CEO', 'MANAGER', 'EMPLOYEE', 'OUTREACH_MANAGER', 'CTO']) {
+    assert.equal(canAccessSidebarCategory({ role, department: 'Engineering' }, 'secrets'), role === 'CTO');
+  }
+});
 test('accountants do not see HR, Websites or Security sidebar categories', () => {
   for (const category of ['team', 'websites', 'security']) assert.equal(canAccessSidebarCategory(accountant, category), false);
   for (const category of ['dashboard', 'finance', 'operations', 'comms', 'docs']) assert.equal(canAccessSidebarCategory(accountant, category), true);

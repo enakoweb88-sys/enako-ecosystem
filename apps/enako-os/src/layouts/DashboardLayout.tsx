@@ -120,6 +120,7 @@ function EnterpriseDashboardLayout() {
 
   // Route to Rail Category Resolver
   const getCategoryForPath = (path: string): string => {
+    if (path === '/app/secrets') return 'secrets';
     if (path.startsWith('/app/engineering/')) return 'engineering';
     if (path === '/app/documents') return 'docs';
     if (path.startsWith('/app/dashboard') || path.startsWith('/app/passwords-and-keys') || path.startsWith('/app/reports') || path.startsWith('/app/metrics')) {
@@ -311,6 +312,17 @@ function EnterpriseDashboardLayout() {
           ]
         }
       ],
+    },
+    {
+      id: 'secrets',
+      label: 'Secrets',
+      icon: Lock,
+      landingPath: '/app/secrets',
+      roles: ['cto'],
+      actionButton: { label: 'Open Secrets', path: '/app/secrets' },
+      sections: [{ title: 'PRIVATE ACCESS', items: [
+        { label: 'Credential groups', path: '/app/secrets', icon: Lock, roles: ['cto'] },
+      ] }],
     },
     {
       id: 'finance',
