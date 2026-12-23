@@ -1,0 +1,162 @@
+import React, { useState } from 'react';
+import { apiRequest } from '../lib/api/core';
+
+const labels = {
+  brand: 'Manufacturer / brand',
+  colour: 'Colour',
+  condition: 'Physical condition',
+  processor: 'Processor',
+  ram: 'RAM',
+  storage: 'Storage capacity',
+  os: 'Operating system',
+  osVersion: 'OS version',
+  hostname: 'Hostname',
+  macAddress: 'MAC address',
+  ipAddress: 'IP address',
+  imei: 'IMEI',
+  printTechnology: 'Print technology',
+  ports: 'Network ports',
+  department: 'Department',
+  purchaseDate: 'Purchase date',
+  priceFcfa: 'Purchase price (FCFA)',
+  supplier: 'Supplier',
+  warrantyExpiry: 'Warranty expiry',
+  assignedOn: 'Assignment date',
+  returnDue: 'Expected return date',
+  antivirus: 'Antivirus installed',
+  encryption: 'Disk encryption',
+  firewall: 'Firewall',
+  inspectedOn: 'Last security inspection',
+  nextInspection: 'Next inspection',
+  observations: 'Security observations',
+};
+const fields: Record<string, (keyof typeof labels)[]> = {
+  Identity: ["brand","colour","condition"],
+  Technical: ["processor","ram","storage","os","osVersion","hostname","macAddress","ipAddress","imei","printTechnology","ports"],
+  Acquisition: ["purchaseDate","priceFcfa","supplier","warrantyExpiry"],
+  Assignment: ["department","assignedOn","returnDue"],
+  Security: ["antivirus","encryption","firewall","inspectedOn","nextInspection","observations"],
+};
+const choices: Record<string, string[]> = {
+  condition: ["New","Good","Fair","Damaged"],
+  antivirus: ["Yes","No","Not applicable"],
+  encryption: ["Enabled","Disabled","Not applicable"],
+  firewall: ["Enabled","Disabled","Not applicable"],
+};
+const dates = new Set(["purchaseDate","warrantyExpiry","assignedOn","returnDue","inspectedOn","nextInspection"]);
+const types = ['Laptop', 'Desktop', 'Phone', 'Smartphone', 'Tablet', 'Printer', 'Router', 'Switch', 'Monitor', 'Projector', 'Camera', 'Server', 'Scanner', 'UPS', 'Keyboard', 'Mouse'];
+const fileLabels = { photo: 'Device photograph', receipt: 'Purchase receipt', handover: 'Handover document' };
+const input = 'mt-1 block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900';
+type Person = { id: string; fullName: string; email?: string; status?: string };
+type Attachment = { id: string; fileName: string; scope: string; createdAt: string };
+export type Equipment = Partial<Record<keyof typeof labels, string | null>> & {
+  kind: string; model: string; serial: string; location: string; status: string;
+  holder: Person | null; attachments: Attachment[];
+};
+
+function relevant(kind: string, name: keyof typeof labels) {
+  const mobile = /phone|tablet|mobile/i.test(kind);
+  const computer = /laptop|desktop|computer|server|workstation|notebook|macbook/i.test(kind);
+  const network = /router|switch|gateway|access point|firewall|modem/i.test(kind);
+  const printer = /printer|scanner/i.test(kind);
+  if (name === 'imei') return mobile;
+  if (name === 'printTechnology') return printer;
+  if (name === 'ports') return network;
+  if (['hostname','ipAddress','macAddress'].includes(name)) return computer || mobile || network || printer || /camera/i.test(kind);
+  if (['os','osVersion'].includes(name)) return computer || mobile || network;
+  return computer || mobile;
+}
+
+export function DeviceFields({ device, staff }: { device?: Equipment; staff: Person[] }) {
+  const [kind, setKind] = useState(device?.kind ?? '');
+  const [all, setAll] = useState(false);
+  const [status, setStatus] = useState(device?.status || 'Available');
+  const [holder, setHolder] = useState(device?.holder?.id || '');
+  const assigning = device ? status === 'Assigned' : !!holder;
+  return <>
+    {Object.entries(fields).map(([section, names]) => <fieldset key={section} className="min-w-0 border-t border-slate-200 pt-4">
+      <legend className="pr-3 font-semibold text-base">{section === 'Technical' ? 'Technical specifications' : section === 'Security' ? 'Security and inspections' : section}</legend>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {section === 'Identity' && <>
+          <label>Equipment type *<input list="equipment-types" className={input} name="kind" value={kind} onChange={e => setKind(e.target.value)} required maxLength={60} /></label>
+          <datalist id="equipment-types">{types.map(type => <option key={type} value={type} />)}</datalist>
+          <label>Model *<input name="model" required maxLength={120} defaultValue={device?.model} className={input} /></label>
+          <label>Manufacturer serial number *<input name="serial" required maxLength={100} defaultValue={device?.serial} className={input} /></label>
+        </>}
+        {section === 'Technical' && <label className="sm:col-span-2 text-slate-600">
+          <input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Show all specifications
+        </label>}
+        {section === 'Assignment' && <>
+          <label>Office location *<input className={input} name="location" required maxLength={120} defaultValue={device?.location} /></label>
+          {device && <label>Status<select className={input} name="status" value={status} onChange={e => setStatus(e.target.value)}>
+            {['Available', 'Assigned', 'Maintenance', 'Lost', 'Stolen', 'Retired'].map(s =>
+              <option key={s} disabled={s === 'Assigned' && !['Available', 'Assigned'].includes(device.status)}>{s}</option>)}
+          </select></label>}
+          {(!device || assigning) && <label>Assigned employee<select className={input} name="holderId" required={!!device} value={holder} onChange={e => setHolder(e.target.value)}>
+            <option value="">{device ? 'Choose an employee' : 'Unassigned'}</option>
+            {staff.map(u => <option key={u.id} value={u.id}>{u.fullName} · {u.email}</option>)}
+          </select></label>}
+          {device?.holder && ['Available','Maintenance','Retired'].includes(status) && <p>This ends the current assignment.</p>}
+          {status === 'Retired' && <p className="text-red-700">Retirement permanently archives this device.</p>}
+        </>}
+        {names.map(name => {
+          const assignment = name === 'assignedOn' || name === 'returnDue';
+          if (assignment && !assigning) return null;
+          const date = dates.has(name);
+          const value = assignment && device?.holder?.id !== holder ? '' : device?.[name] || '';
+          const props = { name, className: input, defaultValue: date ? value.slice(0, 10) : value };
+          const hidden = section === 'Technical' && !all && !relevant(kind, name) && !value;
+          return <label hidden={hidden} key={assignment ? name + holder : name} className={name === 'observations' ? 'sm:col-span-2' : ''}>{labels[name]}
+            {choices[name] ? <select {...props}><option value="">Unknown</option>{choices[name].map(v => <option key={v}>{v}</option>)}</select>
+              : name === 'observations' ? <textarea {...props} rows={3} maxLength={2000} />
+              : <input {...props} disabled={hidden} type={date ? 'date' : name === 'priceFcfa' ? 'number' : 'text'}
+                  maxLength={name === 'imei' ? 15 : 120} pattern={name === 'imei' ? '[0-9]{15}' : undefined}
+                  min={name === 'priceFcfa' ? 0 : undefined} max={name === 'priceFcfa' ? '999999999999999' : undefined} />}
+          </label>;
+        })}
+      </div>
+    </fieldset>)}
+    <fieldset className="space-y-3 border-t border-slate-200 pt-4">
+      <legend className="pr-3 font-semibold text-base">Private attachments</legend>
+      <p className="text-slate-600">Up to 10 MB each. Uploads are added to the device history.</p>
+      {Object.entries(fileLabels).map(([key, title]) => <label key={key} className="block">{title}
+        <input className={input} type="file" name={key} accept={'image/png,image/jpeg,image/webp' + (key === 'photo' ? '' : ',application/pdf')} />
+      </label>)}
+    </fieldset>
+    {device && <label className="block">Reason for update *<input required maxLength={300} name="note" className={input} /></label>}
+  </>;
+}
+
+export function PrivateDetails({ device }: { device: Equipment }) {
+  const [error, setError] = useState('');
+  async function download(file: Attachment) {
+    setError('');
+    try {
+      const blob = await apiRequest<Blob>('/files/private/' + file.id, {}, 'blob', 60000);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = file.fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Download failed'); }
+  }
+  return <div className="space-y-4 text-sm">
+    {Object.entries(fields).map(([section, names]) => {
+      const present = names.filter(name => device[name] != null && device[name] !== '');
+      return present.length > 0 && <section key={section}>
+        <h3 className="font-semibold text-teal-800">{section}</h3>
+        <dl>{present.map(name => {
+          const value = String(device[name]);
+          return <div key={name} className="grid grid-cols-2 gap-3 border-b border-slate-100 py-2">
+            <dt className="text-slate-500">{labels[name]}</dt>
+            <dd className="whitespace-pre-wrap break-words">{dates.has(name) ? value.slice(0, 10) : name === 'priceFcfa' ? Number(value).toLocaleString() : value}</dd>
+          </div>;
+        })}</dl>
+      </section>;
+    })}
+    {device.attachments?.map(file => <button className="block break-all text-left text-teal-800 underline" key={file.id} onClick={() => download(file)}>
+      {fileLabels[file.scope.slice(7) as keyof typeof fileLabels]} · {file.fileName} · {new Date(file.createdAt).toLocaleDateString()}
+    </button>)}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}

@@ -4,17 +4,17 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiRequest } from '../lib/api/core';
 import { useAuth } from '../lib/auth';
+import { DeviceFields, PrivateDetails, type Equipment } from './DeviceDetails';
 import './CompanyDevices.css';
 
 type Person = { id: string; fullName: string; email?: string; status?: string };
 type Device = {
-  id: string; number: number; kind: string; model: string; serial: string; location: string;
+  id: string; number: number; kind: string; brand?: string | null; model: string; serial: string; location: string;
   holder: Person | null; status: string; revision: number;
 };
-type Profile = Device & { events: { id: number; actor: Person; createdAt: string; summary: string }[] };
+type Profile = Device & Equipment & { events: { id: number; actor: Person; createdAt: string; summary: string }[] };
 type Register = { devices: Device[]; staff: Person[] };
 const tag = (device: Device) => 'ENK-DEV-' + String(device.number).padStart(6, '0');
-const statuses = ['Available', 'Assigned', 'Maintenance', 'Lost', 'Stolen', 'Retired'];
 const primary = 'rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 hover:bg-teal-800';
 const panel = 'rounded-2xl border border-slate-200 bg-white p-5 space-y-4';
 const input = 'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900';
@@ -58,7 +58,6 @@ function DeviceView({ id }: { id?: string }) {
   const navigate = useNavigate();
   const [register, setRegister] = useState<Register>();
   const [device, setDevice] = useState<Profile>();
-  const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -69,7 +68,7 @@ function DeviceView({ id }: { id?: string }) {
         if (!active) return;
         setRegister(list);
         setDevice(profile);
-        setStatus(profile?.status || '');
+
       }).catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [id]);
@@ -77,17 +76,25 @@ function DeviceView({ id }: { id?: string }) {
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const values = new FormData(event.currentTarget);
+    for (const [key, value] of Array.from(values.entries())) {
+      if (value instanceof File && !value.name) values.delete(key);
+      if (value instanceof File && value.size > 10 * 1024 * 1024) {
+        setError('Each attachment must be 10 MB or smaller.');
+        return;
+      }
+    }
+    if (device) values.set('revision', String(device.revision));
     setBusy(true);
     setError('');
     try {
       const saved = await apiRequest<Profile>(device ? '/devices/' + device.id : '/devices', {
         method: device ? 'PATCH' : 'POST',
-        body: JSON.stringify({ ...values, revision: device?.revision }),
-      });
+        body: values,
+      }, 'json', 90000);
       if (device) {
         setDevice(saved);
-        setStatus(saved.status);
+
       } else navigate('/app/devices/' + saved.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to save device');
@@ -95,7 +102,7 @@ function DeviceView({ id }: { id?: string }) {
   }
 
   const visible = register?.devices.filter(d =>
-    [tag(d), d.kind, d.model, d.serial, d.location, d.holder?.fullName, d.status]
+    [tag(d), d.kind, d.brand, d.model, d.serial, d.location, d.holder?.fullName, d.status]
       .join(' ').toLowerCase().includes(search.trim().toLowerCase())) || [];
   return <div className="space-y-5 text-slate-900">
     {id && <Link className="text-sm font-semibold text-teal-700" to="/app/devices">← Company Devices</Link>}
@@ -105,13 +112,9 @@ function DeviceView({ id }: { id?: string }) {
     {register && !id && <>
       {canManage && <details className={panel}>
         <summary className="cursor-pointer font-semibold text-teal-800">Register a device</summary>
-        <form onSubmit={save} className="grid gap-4 text-sm sm:grid-cols-2">
-          {([
-            ['kind', 'Equipment type', 'Laptop', 60], ['model', 'Make and model', 'Dell Latitude 5450', 120],
-            ['serial', 'Manufacturer serial number', 'Serial on the device', 100], ['location', 'Location', 'Office or storage room', 120],
-          ] as const).map(([name, title, hint, limit]) => <label key={name}>{title}
-            <input required name={name} className={input} maxLength={limit} placeholder={hint} />
-          </label>)}
+        <form onSubmit={save} className="space-y-5 text-sm">
+          <p>Fields marked * are required. Select or type an equipment type to see its specifications.</p>
+          <DeviceFields staff={register.staff} />
           <button className={primary} disabled={busy}>{busy ? 'Registering…' : 'Register and generate QR'}</button>
         </form>
       </details>}
@@ -123,7 +126,7 @@ function DeviceView({ id }: { id?: string }) {
         <input className={input} type="search" aria-label="Search equipment" placeholder="Search number, serial, employee, status or location" value={search} onChange={e => setSearch(e.target.value)} />
         {!visible.length && <p className="text-sm text-slate-500">{register.devices.length ? 'No matching devices.' : 'No devices registered yet.'}</p>}
         {visible.map(d => <Link key={d.id} to={'/app/devices/' + d.id} className="grid gap-2 border-t border-slate-100 py-3 text-sm hover:bg-slate-50 sm:grid-cols-3">
-          <div><strong className="text-teal-800">{tag(d)}</strong><p>{d.kind} · {d.model}</p></div>
+          <div><strong className="text-teal-800">{tag(d)}</strong><p>{d.kind} · {d.brand} {d.model}</p></div>
           <div>{d.serial}<p className="text-slate-500">{d.location}</p></div>
           <div><strong>{d.status}</strong><p>{d.holder?.fullName}</p></div>
         </Link>)}
@@ -131,28 +134,22 @@ function DeviceView({ id }: { id?: string }) {
     </>}
     {register && device && <div className="grid gap-5 xl:grid-cols-2">
       <section className={panel}>
-        <h2 className="text-lg font-semibold">{device.kind} · {device.model}</h2>
+        <h2 className="text-lg font-semibold">{device.kind} · {device.brand} {device.model}</h2>
         <p>Serial {device.serial} · {device.location}</p>
         <p><strong>{device.status}</strong> {device.holder && ' · ' + device.holder.fullName + ' (' + device.holder.status + ')'}</p>
+        {device.events.length > 0 && <p className="text-sm text-slate-600">Registered by {device.events[device.events.length - 1].actor.fullName} · {new Date(device.events[device.events.length - 1].createdAt).toLocaleString()}</p>}
+        <PrivateDetails device={device} />
         <Label device={device} />
         <Labels devices={[device]} />
         <p className="text-sm text-slate-500">Print at 100% on A4. Anyone can scan to contact ENAKO. Full details require CEO or CTO sign-in.</p>
       </section>
-      {canManage && device.status !== 'Retired' && <form key={device.revision} onSubmit={save} className={panel + ' text-sm'}>
-        <h2 className="font-semibold">Update custody or condition</h2>
-        <label className="block">Status<select className={input} name="status" value={status} onChange={e => setStatus(e.target.value)}>
-          {statuses.map(s => <option key={s} disabled={s === 'Assigned' && !['Available', 'Assigned'].includes(device.status)}>{s}</option>)}
-        </select></label>
-        {status === 'Assigned' && <label className="block">Employee<select className={input} required name="holderId" defaultValue={device.holder?.id || ''}>
-          <option value="">Select employee</option>
-          {register.staff.map(u => <option key={u.id} value={u.id}>{u.fullName} · {u.email}</option>)}
-        </select></label>}
-        <label className="block">Location<input className={input} required name="location" maxLength={120} defaultValue={device.location} /></label>
-        <label className="block">Reason or handover reference<input name="note" required maxLength={300} className={input} /></label>
-        {device.holder && ['Available', 'Maintenance', 'Retired'].includes(status) && <p>This ends the current assignment.</p>}
-        {status === 'Retired' && <p className="text-red-700">Retirement permanently archives this device.</p>}
-        <button disabled={busy} className={primary}>{busy ? 'Saving…' : 'Save update'}</button>
-      </form>}
+      {canManage && device.status !== 'Retired' && <details key={device.revision} className={panel + ' self-start'}>
+        <summary className="cursor-pointer font-semibold text-teal-800">Edit details, assignment or status</summary>
+        <form onSubmit={save} className="space-y-5 text-sm">
+          <DeviceFields device={device} staff={register.staff} />
+          <button disabled={busy} className={primary}>{busy ? 'Saving…' : 'Save update'}</button>
+        </form>
+      </details>}
       <section className={panel + ' xl:col-span-2'}>
         <h2 className="font-semibold">Device history</h2>
         {device.events.map(e => <div key={e.id} className="border-t border-slate-100 pt-3 text-sm break-words">
