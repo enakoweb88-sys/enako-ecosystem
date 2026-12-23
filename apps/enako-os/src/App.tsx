@@ -103,6 +103,7 @@ export default function App() {
           >
             <Route index element={<Navigate to="/app/dashboard" replace />} />
             <Route path="dashboard" element={<Dashboard />} />
+            <Route path="devices/new" element={<ProtectedRoute roles={['CTO']}><CompanyDevices creating /></ProtectedRoute>} />
             <Route path="devices/:id?" element={<ProtectedRoute roles={['CEO', 'CTO']}><CompanyDevices /></ProtectedRoute>} />
             {(Object.keys(engineeringSections) as EngineeringSection[]).map(section => (
               <Route key={section} path={'engineering/' + section} element={

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ChevronDown, ArrowRight } from 'lucide-react';
 import { apiRequest } from '../lib/api/core';
 
 const labels = {
@@ -67,15 +68,46 @@ function relevant(kind: string, name: keyof typeof labels) {
   return computer || mobile;
 }
 
-export function DeviceFields({ device, staff }: { device?: Equipment; staff: Person[] }) {
+const steps = ['Identity', 'Technical', 'Acquisition', 'Assignment', 'Security', 'Attachments'];
+const titles = ['Identity', 'Technical specifications', 'Acquisition', 'Assignment', 'Security and inspections', 'Private attachments'];
+
+function FormSection({ name, active, select, children }: {
+  name: string; active?: number; select: (index: number) => void; children: React.ReactNode;
+}) {
+  const index = steps.indexOf(name);
+  if (active === undefined) return <fieldset className="min-w-0 border-t border-slate-200 pt-4">
+    <legend className="pr-3 font-semibold text-base">{titles[index]}</legend>{children}
+  </fieldset>;
+  const open = active === index;
+  return <section data-step={index} className={'scroll-mt-24 rounded-2xl border bg-white ' + (open ? 'border-teal-600 shadow-sm' : 'border-slate-200')}>
+    <h2><button type="button" aria-expanded={open} aria-controls={'fields-' + index}
+      className="flex w-full items-center gap-3 px-4 py-4 text-left text-base font-semibold" onClick={() => select(index)}>
+      <span className={'grid size-8 shrink-0 place-items-center rounded-full text-sm ' + (open ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-600')}>{index + 1}</span>
+      {titles[index]}<ChevronDown size={18} className={'ml-auto transition-transform ' + (open ? 'rotate-180' : '')} />
+    </button></h2>
+    <div hidden={!open} id={'fields-' + index} className="px-4 pb-5 sm:px-6">
+      {children}
+      {index < steps.length - 1 && <div className="mt-5 flex justify-end">
+        <button type="button" className="inline-flex items-center gap-2 font-semibold text-teal-800" onClick={event => {
+          const invalid = event.currentTarget.closest('section')?.querySelector<HTMLInputElement>('input:invalid, select:invalid, textarea:invalid');
+          if (invalid) invalid.reportValidity();
+          else select(index + 1);
+        }}>Next · {titles[index + 1]} <ArrowRight size={16} /></button>
+      </div>}
+    </div>
+  </section>;
+}
+
+export function DeviceFields({ device, staff, active, select = () => {} }: {
+  device?: Equipment; staff: Person[]; active?: number; select?: (index: number) => void;
+}) {
   const [kind, setKind] = useState(device?.kind ?? '');
   const [all, setAll] = useState(false);
   const [status, setStatus] = useState(device?.status || 'Available');
   const [holder, setHolder] = useState(device?.holder?.id || '');
   const assigning = device ? status === 'Assigned' : !!holder;
   return <>
-    {Object.entries(fields).map(([section, names]) => <fieldset key={section} className="min-w-0 border-t border-slate-200 pt-4">
-      <legend className="pr-3 font-semibold text-base">{section === 'Technical' ? 'Technical specifications' : section === 'Security' ? 'Security and inspections' : section}</legend>
+    {Object.entries(fields).map(([section, names]) => <FormSection key={section} name={section} active={active} select={select}>
       <div className="grid gap-4 sm:grid-cols-2">
         {section === 'Identity' && <>
           <label>Equipment type *<input list="equipment-types" className={input} name="kind" value={kind} onChange={e => setKind(e.target.value)} required maxLength={60} /></label>
@@ -115,14 +147,15 @@ export function DeviceFields({ device, staff }: { device?: Equipment; staff: Per
           </label>;
         })}
       </div>
-    </fieldset>)}
-    <fieldset className="space-y-3 border-t border-slate-200 pt-4">
-      <legend className="pr-3 font-semibold text-base">Private attachments</legend>
+    </FormSection>)}
+    <FormSection name="Attachments" active={active} select={select}>
+    <div className="space-y-3">
       <p className="text-slate-600">Up to 10 MB each. Uploads are added to the device history.</p>
       {Object.entries(fileLabels).map(([key, title]) => <label key={key} className="block">{title}
         <input className={input} type="file" name={key} accept={'image/png,image/jpeg,image/webp' + (key === 'photo' ? '' : ',application/pdf')} />
       </label>)}
-    </fieldset>
+    </div>
+    </FormSection>
     {device && <label className="block">Reason for update *<input required maxLength={300} name="note" className={input} /></label>}
   </>;
 }

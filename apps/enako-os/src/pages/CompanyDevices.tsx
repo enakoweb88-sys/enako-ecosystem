@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { CheckCircle2, LoaderCircle, Plus } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiRequest } from '../lib/api/core';
 import { useAuth } from '../lib/auth';
@@ -48,14 +49,22 @@ function Labels({ devices }: { devices: Device[] }) {
   </>;
 }
 
-export default function CompanyDevices() {
+export default function CompanyDevices({ creating = false }: { creating?: boolean }) {
   const { id } = useParams();
-  return <DeviceView key={id || 'list'} id={id} />;
+  return <DeviceView key={creating ? 'new' : id || 'list'} id={id} creating={creating} />;
 }
 
-function DeviceView({ id }: { id?: string }) {
+function DeviceView({ id, creating }: { id?: string; creating: boolean }) {
   const canManage = useAuth().user?.role === 'CTO';
   const navigate = useNavigate();
+  const location = useLocation();
+  const registered = !!id && location.state?.registered === id;
+  const [step, setStep] = useState(0);
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  function selectStep(index: number) {
+    setStep(index);
+    requestAnimationFrame(() => document.querySelector('[data-step="' + index + '"]')?.scrollIntoView({ block: 'start' }));
+  }
   const [register, setRegister] = useState<Register>();
   const [device, setDevice] = useState<Profile>();
   const [search, setSearch] = useState('');
@@ -63,23 +72,33 @@ function DeviceView({ id }: { id?: string }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    Promise.all([apiRequest<Register>('/devices'), id ? apiRequest<Profile>('/devices/' + encodeURIComponent(id)) : undefined])
+    heading.current?.focus();
+    heading.current?.scrollIntoView({ block: 'start' });
+    Promise.all([registered ? { devices: [], staff: [] } : apiRequest<Register>('/devices'), id ? apiRequest<Profile>('/devices/' + encodeURIComponent(id)) : undefined])
       .then(([list, profile]) => {
         if (!active) return;
         setRegister(list);
         setDevice(profile);
-
       }).catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [id]);
+  }, [id, registered]);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    if (creating) {
+      const invalid = event.currentTarget.querySelector<HTMLInputElement>('input:invalid, select:invalid, textarea:invalid');
+      if (invalid) {
+        selectStep(Number(invalid.closest('section')?.dataset.step));
+        requestAnimationFrame(() => invalid.reportValidity());
+        return;
+      }
+    }
     const values = new FormData(event.currentTarget);
     for (const [key, value] of Array.from(values.entries())) {
       if (value instanceof File && !value.name) values.delete(key);
       if (value instanceof File && value.size > 10 * 1024 * 1024) {
+        if (creating) selectStep(5);
         setError('Each attachment must be 10 MB or smaller.');
         return;
       }
@@ -92,10 +111,8 @@ function DeviceView({ id }: { id?: string }) {
         method: device ? 'PATCH' : 'POST',
         body: values,
       }, 'json', 90000);
-      if (device) {
-        setDevice(saved);
-
-      } else navigate('/app/devices/' + saved.id);
+      if (device) setDevice(saved);
+      else navigate('/app/devices/' + saved.id, { replace: true, state: { registered: saved.id } });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to save device');
     } finally { setBusy(false); }
@@ -105,19 +122,31 @@ function DeviceView({ id }: { id?: string }) {
     [tag(d), d.kind, d.brand, d.model, d.serial, d.location, d.holder?.fullName, d.status]
       .join(' ').toLowerCase().includes(search.trim().toLowerCase())) || [];
   return <div className="space-y-5 text-slate-900">
-    {id && <Link className="text-sm font-semibold text-teal-700" to="/app/devices">← Company Devices</Link>}
-    <h1 className="text-2xl font-bold">{device ? tag(device) : 'Company Devices'}</h1>
-    {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error} <button className="underline" onClick={() => window.location.reload()}>Reload</button></p>}
+    {(id || creating) && !busy && <Link className="text-sm font-semibold text-teal-700" to="/app/devices">← Company Devices</Link>}
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1 ref={heading} tabIndex={-1} className="scroll-mt-28 text-2xl font-bold outline-none">{creating ? 'Add new device' : device ? tag(device) : id ? 'Device details' : 'Company Devices'}</h1>
+      {canManage && !creating && !id && <Link className={primary + ' inline-flex items-center gap-2'} to="/app/devices/new"><Plus size={18} />Add new device</Link>}
+    </header>
+    {registered && <div role="status" className="flex items-center gap-3 rounded-xl border border-teal-200 bg-teal-50 p-4 font-semibold text-teal-900">
+      <CheckCircle2 size={22} />Device registered successfully
+    </div>}
+    {error && (!creating || !register) && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error} <button className="underline" onClick={() => window.location.reload()}>Reload</button></p>}
     {!register && !error && <p>Loading equipment…</p>}
-    {register && !id && <>
-      {canManage && <details className={panel}>
-        <summary className="cursor-pointer font-semibold text-teal-800">Register a device</summary>
-        <form onSubmit={save} className="space-y-5 text-sm">
-          <p>Fields marked * are required. Select or type an equipment type to see its specifications.</p>
-          <DeviceFields staff={register.staff} />
-          <button className={primary} disabled={busy}>{busy ? 'Registering…' : 'Register and generate QR'}</button>
-        </form>
-      </details>}
+    {register && creating && canManage && <form onSubmit={save} noValidate aria-busy={busy} className="space-y-4 text-sm">
+      <p className="text-slate-600">Fields marked * are required. You can reopen any section before registering.</p>
+      <fieldset disabled={busy} className="min-w-0 space-y-3">
+        <DeviceFields staff={register.staff} active={step} select={selectStep} />
+      </fieldset>
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}
+      <div className="flex items-center justify-end gap-5">
+        {!busy && <Link to="/app/devices" className="font-semibold text-slate-600">Cancel</Link>}
+        <button type="submit" className={primary + ' inline-flex items-center gap-2'} disabled={busy}>
+          {busy && <LoaderCircle className="animate-spin" size={18} aria-hidden="true" />}
+          <span aria-live="polite">{busy ? 'Registering device…' : 'Register and generate QR'}</span>
+        </button>
+      </div>
+    </form>}
+    {register && !id && !creating && <>
       <section className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold">Equipment register · {visible.length} of {register.devices.length}</h2>
@@ -133,7 +162,7 @@ function DeviceView({ id }: { id?: string }) {
       </section>
     </>}
     {register && device && <div className="grid gap-5 xl:grid-cols-2">
-      <section className={panel}>
+      <section className={panel + (registered ? ' xl:col-span-2' : '')}>
         <h2 className="text-lg font-semibold">{device.kind} · {device.brand} {device.model}</h2>
         <p>Serial {device.serial} · {device.location}</p>
         <p><strong>{device.status}</strong> {device.holder && ' · ' + device.holder.fullName + ' (' + device.holder.status + ')'}</p>
@@ -143,7 +172,7 @@ function DeviceView({ id }: { id?: string }) {
         <Labels devices={[device]} />
         <p className="text-sm text-slate-500">Print at 100% on A4. Anyone can scan to contact ENAKO. Full details require CEO or CTO sign-in.</p>
       </section>
-      {canManage && device.status !== 'Retired' && <details key={device.revision} className={panel + ' self-start'}>
+      {!registered && canManage && device.status !== 'Retired' && <details key={device.revision} className={panel + ' self-start'}>
         <summary className="cursor-pointer font-semibold text-teal-800">Edit details, assignment or status</summary>
         <form onSubmit={save} className="space-y-5 text-sm">
           <DeviceFields device={device} staff={register.staff} />
@@ -156,6 +185,7 @@ function DeviceView({ id }: { id?: string }) {
           <p>{e.summary}</p><span className="text-slate-500">{e.actor.fullName} · {new Date(e.createdAt).toLocaleString()}</span>
         </div>)}
       </section>
+      {registered && <div className="flex justify-end xl:col-span-2"><Link replace to="/app/devices" className={primary}>Back to Company Devices</Link></div>}
     </div>}
   </div>;
 }
