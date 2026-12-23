@@ -1,5 +1,5 @@
 {
-  "name": "enako-os-api-proxy",
+  "name": "falling-hat-87f8enako-os-api-proxy",
   "main": "access-proxy.mjs",
   "compatibility_date": "2026-11-07",
   "workers_dev": false,
