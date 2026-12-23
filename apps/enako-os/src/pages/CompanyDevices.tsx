@@ -5,16 +5,16 @@ import { CheckCircle2, LoaderCircle, Plus } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { apiRequest } from '../lib/api/core';
 import { useAuth } from '../lib/auth';
-import { DeviceFields, PrivateDetails, type Equipment } from './DeviceDetails';
+import { DeviceFields, PrivateDetails, type Equipment, type Category } from './DeviceDetails';
 import './CompanyDevices.css';
 
 type Person = { id: string; fullName: string; email?: string; status?: string };
 type Device = {
-  id: string; number: number; kind: string; brand?: string | null; model: string; serial: string; location: string;
+  id: string; number: number; kind: string; brand?: string | null; model: string; serial: string | null; location: string;
   holder: Person | null; status: string; revision: number;
 };
 type Profile = Device & Equipment & { events: { id: number; actor: Person; createdAt: string; summary: string }[] };
-type Register = { devices: Device[]; staff: Person[] };
+type Register = { devices: Device[]; staff: Person[]; equipmentTypes?: Category[] };
 const tag = (device: Device) => 'ENK-DEV-' + String(device.number).padStart(6, '0');
 const primary = 'rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 hover:bg-teal-800';
 const panel = 'rounded-2xl border border-slate-200 bg-white p-5 space-y-4';
@@ -95,7 +95,12 @@ function DeviceView({ id, creating }: { id?: string; creating: boolean }) {
       }
     }
     const values = new FormData(event.currentTarget);
+    const specifications: Record<string, string> = {};
     for (const [key, value] of Array.from(values.entries())) {
+      if (key.startsWith('spec.') && typeof value === 'string') {
+        specifications[key.slice(5)] = value;
+        values.delete(key);
+      }
       if (value instanceof File && !value.name) values.delete(key);
       if (value instanceof File && value.size > 10 * 1024 * 1024) {
         if (creating) selectStep(5);
@@ -103,6 +108,7 @@ function DeviceView({ id, creating }: { id?: string; creating: boolean }) {
         return;
       }
     }
+    if (register?.equipmentTypes) values.set('specifications', JSON.stringify(specifications));
     if (device) values.set('revision', String(device.revision));
     setBusy(true);
     setError('');
@@ -135,7 +141,7 @@ function DeviceView({ id, creating }: { id?: string; creating: boolean }) {
     {register && creating && canManage && <form onSubmit={save} noValidate aria-busy={busy} className="space-y-4 text-sm">
       <p className="text-slate-600">Fields marked * are required. You can reopen any section before registering.</p>
       <fieldset disabled={busy} className="min-w-0 space-y-3">
-        <DeviceFields staff={register.staff} active={step} select={selectStep} />
+        <DeviceFields staff={register.staff} categories={register.equipmentTypes} active={step} select={selectStep} />
       </fieldset>
       {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}
       <div className="flex items-center justify-end gap-5">
@@ -156,7 +162,7 @@ function DeviceView({ id, creating }: { id?: string; creating: boolean }) {
         {!visible.length && <p className="text-sm text-slate-500">{register.devices.length ? 'No matching devices.' : 'No devices registered yet.'}</p>}
         {visible.map(d => <Link key={d.id} to={'/app/devices/' + d.id} className="grid gap-2 border-t border-slate-100 py-3 text-sm hover:bg-slate-50 sm:grid-cols-3">
           <div><strong className="text-teal-800">{tag(d)}</strong><p>{d.kind} · {d.brand} {d.model}</p></div>
-          <div>{d.serial}<p className="text-slate-500">{d.location}</p></div>
+          <div>{d.serial || 'No manufacturer serial'}<p className="text-slate-500">{d.location}</p></div>
           <div><strong>{d.status}</strong><p>{d.holder?.fullName}</p></div>
         </Link>)}
       </section>
@@ -164,7 +170,7 @@ function DeviceView({ id, creating }: { id?: string; creating: boolean }) {
     {register && device && <div className="grid gap-5 xl:grid-cols-2">
       <section className={panel + (registered ? ' xl:col-span-2' : '')}>
         <h2 className="text-lg font-semibold">{device.kind} · {device.brand} {device.model}</h2>
-        <p>Serial {device.serial} · {device.location}</p>
+        <p>{device.serial ? 'Serial ' + device.serial : 'No manufacturer serial'} · {device.location}</p>
         <p><strong>{device.status}</strong> {device.holder && ' · ' + device.holder.fullName + ' (' + device.holder.status + ')'}</p>
         {device.events.length > 0 && <p className="text-sm text-slate-600">Registered by {device.events[device.events.length - 1].actor.fullName} · {new Date(device.events[device.events.length - 1].createdAt).toLocaleString()}</p>}
         <PrivateDetails device={device} />
@@ -175,7 +181,7 @@ function DeviceView({ id, creating }: { id?: string; creating: boolean }) {
       {!registered && canManage && device.status !== 'Retired' && <details key={device.revision} className={panel + ' self-start'}>
         <summary className="cursor-pointer font-semibold text-teal-800">Edit details, assignment or status</summary>
         <form onSubmit={save} className="space-y-5 text-sm">
-          <DeviceFields device={device} staff={register.staff} />
+          <DeviceFields device={device} staff={register.staff} categories={register.equipmentTypes} />
           <button disabled={busy} className={primary}>{busy ? 'Saving…' : 'Save update'}</button>
         </form>
       </details>}

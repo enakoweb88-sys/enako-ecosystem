@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ArrowRight } from 'lucide-react';
 import { apiRequest } from '../lib/api/core';
+import { EquipmentPicker } from './EquipmentPicker';
 
 const labels = {
   brand: 'Manufacturer / brand',
@@ -45,13 +46,16 @@ const choices: Record<string, string[]> = {
   firewall: ["Enabled","Disabled","Not applicable"],
 };
 const dates = new Set(["purchaseDate","warrantyExpiry","assignedOn","returnDue","inspectedOn","nextInspection"]);
-const types = ['Laptop', 'Desktop', 'Phone', 'Smartphone', 'Tablet', 'Printer', 'Router', 'Switch', 'Monitor', 'Projector', 'Camera', 'Server', 'Scanner', 'UPS', 'Keyboard', 'Mouse'];
+const types = ['Laptop', 'Desktop', 'Phone', 'Smartphone', 'Tablet', 'Printer', 'Router', 'Switch', 'Monitor', 'Projector', 'Camera', 'Server', 'Scanner', 'UPS', 'Keyboard', 'Mouse'].map(name => ({ name, aliases: [] as string[] }));
+type Question = { key: string; label: string; type: 'text' | 'number' | 'date' | 'select'; options?: string[] };
+export type Category = { name: string; aliases: string[]; specs: Question[]; checks: Question[] };
 const fileLabels = { photo: 'Device photograph', receipt: 'Purchase receipt', handover: 'Handover document' };
 const input = 'mt-1 block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900';
 type Person = { id: string; fullName: string; email?: string; status?: string };
 type Attachment = { id: string; fileName: string; scope: string; createdAt: string };
 export type Equipment = Partial<Record<keyof typeof labels, string | null>> & {
-  kind: string; model: string; serial: string; location: string; status: string;
+  kind: string; model: string; serial: string | null; location: string; status: string;
+  category?: Category; specifications?: Record<string, string>;
   holder: Person | null; attachments: Attachment[];
 };
 
@@ -98,24 +102,40 @@ function FormSection({ name, active, select, children }: {
   </section>;
 }
 
-export function DeviceFields({ device, staff, active, select = () => {} }: {
-  device?: Equipment; staff: Person[]; active?: number; select?: (index: number) => void;
+export function DeviceFields({ device, staff, categories = [], active, select = () => {} }: {
+  device?: Equipment; staff: Person[]; categories?: Category[]; active?: number; select?: (index: number) => void;
 }) {
   const [kind, setKind] = useState(device?.kind ?? '');
   const [all, setAll] = useState(false);
   const [status, setStatus] = useState(device?.status || 'Available');
   const [holder, setHolder] = useState(device?.holder?.id || '');
   const assigning = device ? status === 'Assigned' : !!holder;
+  const category = categories.find(c => [c.name, ...c.aliases].some(v => v.toLowerCase() === kind.trim().toLowerCase()));
+  const options = [...types, ...categories].sort((a, b) => a.name.localeCompare(b.name));
+  const facility = !!category;
+  const table = category?.name === 'Table';
+  const questions = (items: Question[]) => items.map(q => {
+    const props = { name: 'spec.' + q.key, className: input,
+      defaultValue: device?.category?.name === category?.name ? device?.specifications?.[q.key] ?? '' : '' };
+    return <label key={category?.name + q.key}>{q.label}
+      {q.type === 'select' ? <select {...props}><option value="">Unknown</option>
+        {q.options?.map(option => <option key={option}>{option}</option>)}</select> :
+        <input {...props} type={q.type} maxLength={160} min={q.type === 'number' ? 0 : undefined}
+          step={q.type === 'number' ? '0.001' : undefined} />}
+    </label>;
+  });
   return <>
     {Object.entries(fields).map(([section, names]) => <FormSection key={section} name={section} active={active} select={select}>
       <div className="grid gap-4 sm:grid-cols-2">
         {section === 'Identity' && <>
-          <label>Equipment type *<input list="equipment-types" className={input} name="kind" value={kind} onChange={e => setKind(e.target.value)} required maxLength={60} /></label>
-          <datalist id="equipment-types">{types.map(type => <option key={type} value={type} />)}</datalist>
-          <label>Model *<input name="model" required maxLength={120} defaultValue={device?.model} className={input} /></label>
-          <label>Manufacturer serial number *<input name="serial" required maxLength={100} defaultValue={device?.serial} className={input} /></label>
+          <EquipmentPicker options={options} value={kind} change={setKind} />
+          <label>{table ? 'Table name or description' : facility ? 'Model or description' : 'Model'} *<input name="model" required maxLength={120} defaultValue={device?.model} className={input} /></label>
+          <label>Manufacturer serial number {facility ? '(optional)' : '*'}<input name="serial" required={!facility} maxLength={100} defaultValue={device?.serial ?? ''} className={input} /></label>
+          {facility && <p className="self-end text-slate-600">ENAKO assigns an asset number even when there is no serial number.</p>}
         </>}
-        {section === 'Technical' && <label className="sm:col-span-2 text-slate-600">
+        {category && section === 'Technical' && questions(category.specs)}
+        {category && section === 'Security' && questions(category.checks)}
+        {!facility && section === 'Technical' && <label className="sm:col-span-2 text-slate-600">
           <input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Show all specifications
         </label>}
         {section === 'Assignment' && <>
@@ -132,13 +152,14 @@ export function DeviceFields({ device, staff, active, select = () => {} }: {
           {status === 'Retired' && <p className="text-red-700">Retirement permanently archives this device.</p>}
         </>}
         {names.map(name => {
+          if (facility && (section === 'Technical' || ['antivirus','encryption','firewall'].includes(name))) return null;
           const assignment = name === 'assignedOn' || name === 'returnDue';
           if (assignment && !assigning) return null;
           const date = dates.has(name);
           const value = assignment && device?.holder?.id !== holder ? '' : device?.[name] || '';
           const props = { name, className: input, defaultValue: date ? value.slice(0, 10) : value };
           const hidden = section === 'Technical' && !all && !relevant(kind, name) && !value;
-          return <label hidden={hidden} key={assignment ? name + holder : name} className={name === 'observations' ? 'sm:col-span-2' : ''}>{labels[name]}
+          return <label hidden={hidden} key={assignment ? name + holder : name} className={name === 'observations' ? 'sm:col-span-2' : ''}>{facility ? labels[name].replace('security inspection', 'inspection').replace('Security observations', 'Safety and maintenance notes') : labels[name]}
             {choices[name] ? <select {...props}><option value="">Unknown</option>{choices[name].map(v => <option key={v}>{v}</option>)}</select>
               : name === 'observations' ? <textarea {...props} rows={3} maxLength={2000} />
               : <input {...props} disabled={hidden} type={date ? 'date' : name === 'priceFcfa' ? 'number' : 'text'}
@@ -174,6 +195,13 @@ export function PrivateDetails({ device }: { device: Equipment }) {
     } catch (e) { setError(e instanceof Error ? e.message : 'Download failed'); }
   }
   return <div className="space-y-4 text-sm">
+    {device.category && <section>
+      <h3 className="font-semibold text-teal-800">{device.category.name} specifications and checks</h3>
+      <dl>{[...device.category.specs, ...device.category.checks].map(q => device.specifications?.[q.key] &&
+        <div key={q.key} className="grid grid-cols-2 gap-3 border-b border-slate-100 py-2">
+          <dt className="text-slate-500">{q.label}</dt><dd className="break-words">{device.specifications[q.key]}</dd>
+        </div>)}</dl>
+    </section>}
     {Object.entries(fields).map(([section, names]) => {
       const present = names.filter(name => device[name] != null && device[name] !== '');
       return present.length > 0 && <section key={section}>
