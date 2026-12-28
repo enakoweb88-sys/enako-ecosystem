@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
@@ -188,6 +188,31 @@ export class CashAuthService {
   async me(user: CashPrincipal) {
     const account = await this.prisma.cashUser.findUniqueOrThrow({ where: { id: user.sub }, select: { id: true, email: true, fullName: true, branch: true, terminalId: true } });
     return this.profile(account, this.policy.require(user, 'session'));
+  }
+
+  async changePassword(user: CashPrincipal, currentPassword: string, newPassword: string) {
+    if (Array.from(newPassword).length < 12 || Buffer.byteLength(newPassword) > 72 || currentPassword === newPassword) {
+      throw new BadRequestException('Choose a different password with at least 12 characters and at most 72 bytes.');
+    }
+    const account = await this.prisma.cashUser.findFirst({
+      where: { id: user.sub, status: 'ACTIVE' }, select: { passwordHash: true },
+    });
+    if (!account || Buffer.byteLength(currentPassword) > 72 || !await bcrypt.compare(currentPassword, account.passwordHash)) {
+      throw new BadRequestException('Current password is incorrect.');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const now = new Date();
+    await this.prisma.$transaction(async tx => {
+      const updated = await tx.cashUser.updateMany({
+        where: { id: user.sub, status: 'ACTIVE', passwordHash: account.passwordHash },
+        data: { passwordHash, passwordChangedAt: now },
+      });
+      if (updated.count !== 1) throw new UnauthorizedException('Sign in again.');
+      await tx.cashOtpChallenge.deleteMany({ where: { cashUserId: user.sub } });
+      await tx.cashSession.updateMany({ where: { cashUserId: user.sub, revokedAt: null }, data: { revokedAt: now } });
+      await tx.cashAuditLog.create({ data: { actorId: user.sub, action: 'CASH_PASSWORD_CHANGED', entity: 'cash_user', entityId: user.sub } });
+    });
+    return { success: true };
   }
 
   async logout(user: CashPrincipal) {

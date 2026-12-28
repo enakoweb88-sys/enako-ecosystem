@@ -12,7 +12,7 @@ export class CashAccessGuard implements CanActivate {
     const match = /^Bearer ([^\s]+)$/.exec(request.headers.authorization || '');
     if (!match) throw new UnauthorizedException('Cash authentication required');
     request.user = request.cashPrincipal || await this.auth.authenticate(match[1]);
-    if (request.gatewayIdentity?.email && !matchesCashGatewayIdentity(request.user, request.gatewayIdentity.email)) throw new UnauthorizedException('Gateway identity does not match the cash account');
+    if (request.gatewayIdentity?.email && !matchesCashGatewayIdentity(request.user, request.gatewayIdentity.email, request.user.cashLevel)) throw new UnauthorizedException('Gateway identity does not match the cash account');
     const permission = this.reflector.getAllAndOverride<CashPermission>(CASH_PERMISSION, [context.getHandler(), context.getClass()]);
     if (!permission) throw new UnauthorizedException('Cash route permission is not configured');
     this.policy.require(request.user, permission);

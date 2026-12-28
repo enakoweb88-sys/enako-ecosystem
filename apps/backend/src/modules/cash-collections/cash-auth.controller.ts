@@ -15,6 +15,11 @@ export class CashOtpRequestDto { @IsEmail() @MaxLength(254) email!: string; }
 export class CashOtpVerifyDto { @IsEmail() @MaxLength(254) email!: string; @IsString() @Matches(/^\d{6}$/) code!: string; }
 export class CashPasswordResetDto extends CashOtpVerifyDto { @IsString() @MinLength(12) @MaxLength(72) newPassword!: string; }
 
+export class ChangeCashPasswordDto {
+  @IsString() @MinLength(1) @MaxLength(72) currentPassword!: string;
+  @IsString() @MinLength(12) @MaxLength(72) newPassword!: string;
+}
+
 @Controller('cash-auth')
 @UseInterceptors(CashResponseInterceptor)
 export class CashAuthController {
@@ -48,6 +53,14 @@ export class CashAuthController {
   @UseGuards(CashAccessGuard)
   @RequireCashPermission('session')
   me(@CurrentUser() user: CashPrincipal) { return this.auth.me(user); }
+
+  @Post('change-password')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @UseGuards(CashAccessGuard)
+  @RequireCashPermission('session')
+  changePassword(@CurrentUser() user: CashPrincipal, @Body() body: ChangeCashPasswordDto) {
+    return this.auth.changePassword(user, body.currentPassword, body.newPassword);
+  }
 
   @Post('logout')
   @UseGuards(CashAccessGuard)

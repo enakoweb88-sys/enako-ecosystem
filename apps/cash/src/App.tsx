@@ -159,6 +159,7 @@ export default function App() {
   // Modals state
   const [activeReceipt, setActiveReceipt] = useState<Collection | null>(null);
   const [statusUpdateCollection, setStatusUpdateCollection] = useState<Collection | null>(null);
+  const [changedEmail, setChangedEmail] = useState('');
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isSupportModalOpen, setIsSupportModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -300,6 +301,7 @@ export default function App() {
 
   const acceptProfile = (profile: CashProfile) => {
     const roles: Record<CashProfile['cashLevel'], string> = { administrator: 'Cash Administrator', ceo: 'Chief Executive Officer', coo: 'Chief Operating Officer', operations: 'Operations Officer', accountant: 'Accountant', operator: 'Field Cash Collector' };
+    setChangedEmail('');
     setUser({ id: profile.id, name: profile.name, email: profile.email, terminalId: profile.terminalId, branch: profile.branch, cashLevel: profile.cashLevel, role: roles[profile.cashLevel], avatarLetter: profile.name[0]?.toUpperCase() || 'C', isLoggedIn: true });
     if (!cashLandingRedirected.current && ['administrator', 'ceo', 'coo', 'operations', 'accountant'].includes(profile.cashLevel)) {
       setCurrentView(profile.cashLevel === 'coo' ? 'coo-dashboard' : ['administrator', 'ceo'].includes(profile.cashLevel) ? 'dashboard' : 'daily-trades');
@@ -621,6 +623,7 @@ export default function App() {
   if (!user.isLoggedIn) {
     return (
       <LoginView
+        changedEmail={changedEmail}
         currentUser={user}
         onLogin={handleLogin}
         onOtpLogin={handleOtpLogin}
@@ -812,6 +815,7 @@ export default function App() {
 
       {isSettingsModalOpen && mayConfigureSystem && (
         <SettingsModal
+          onPasswordChanged={() => { setChangedEmail(user.email || ''); handleLogout(); }}
           user={user}
           isOffline={false}
           onToggleOffline={() => {}}

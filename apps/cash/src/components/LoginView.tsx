@@ -4,18 +4,19 @@ import { CollectorUser } from '../types';
 import { getCashLoginHint, requestCashLoginCode, requestCashPasswordResetCode, resetCashPassword } from '../api/cashApi';
 
 interface LoginViewProps {
+  changedEmail?: string;
   onLogin: (credentials: { emailOrPhone: string; password?: string; role?: string; remember: boolean }) => Promise<{ success: boolean; error?: string }>;
   onOtpLogin: (email: string, code: string) => Promise<{ success: boolean; error?: string }>;
   onSignUp: (userData: { firstName: string; lastName: string; email: string; phone?: string; branch: string; role: string; password?: string }) => { success: boolean; error?: string };
   currentUser: CollectorUser;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSignUp, currentUser }) => {
+export const LoginView: React.FC<LoginViewProps> = ({ changedEmail, onLogin, onOtpLogin, onSignUp, currentUser }) => {
   type LoginRole = '' | 'CEO' | 'COO' | 'ADMIN' | 'OPERATIONS' | 'ACCOUNTANT' | 'SENIOR' | 'COLLECTOR';
   const [loginRole, setLoginRole] = useState<LoginRole>('');
 
   // Credentials are intentionally blank. Never expose privileged credentials in the UI.
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(changedEmail || '');
   const [password, setPassword] = useState('');
 
   // Collector Credentials Defaults (Phone & PIN)
@@ -26,7 +27,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
   const [otpEmail, setOtpEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
-  const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [otpNotice, setOtpNotice] = useState<string | null>(changedEmail ? 'Password changed. Sign in with your new password for ' + changedEmail : null);
   const [newPassword, setNewPassword] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
@@ -44,7 +45,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
       const role = roles[hint.cashLevel];
       setLoginRole(role);
       if (role === 'COLLECTOR') setPhoneOrTerminal(hint.email);
-      else setEmail(hint.email);
+      else setEmail(changedEmail || hint.email);
     }).catch(() => { /* Manual sign-in remains available without a verified hint. */ });
     return () => controller.abort();
   }, [loginRole, otpMode, passwordResetMode]);
@@ -64,9 +65,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
           else { setOtpSent(true); setOtpNotice('If this account is eligible, a reset code will arrive by email.'); }
           setIsLoading(false); return;
         }
+        if (new TextEncoder().encode(newPassword).length > 72 || Array.from(newPassword).length < 12) {
+          setErrorMsg('Use at least 12 characters and at most 72 bytes.'); setIsLoading(false); return;
+        }
         const result = await resetCashPassword(normalizedEmail, otpCode.trim(), newPassword);
         if (!result.success) setErrorMsg(result.error || 'Could not reset the Cash password.');
-        else { setPasswordResetMode(false); setOtpSent(false); setOtpCode(''); setNewPassword(''); setOtpNotice('OTC Cash password reset. Sign in with your new password.'); setEmail(normalizedEmail); setPassword(''); }
+        else { setPasswordResetMode(false); setOtpSent(false); setOtpCode(''); setNewPassword(''); setOtpNotice('Password reset for ' + normalizedEmail + '. Use this email and your new password to sign in.'); setEmail(normalizedEmail); setPassword(''); }
         setIsLoading(false); return;
       }
       if (otpMode) {
@@ -156,7 +160,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
                 <p className="text-sm text-[#5f5e5e]">{passwordResetMode ? 'Reset your password with a code sent to your Cash account email. Codes expire after 10 minutes.' : 'Enter the code or click Log in in your ENAKO OTC email. Both expire after 5 minutes.'}</p>
                 <div className="space-y-1.5">
                   <label htmlFor="otp-email" className="block text-[11px] font-bold tracking-wider text-[#4a4a4a] uppercase">Cash account email *</label>
-                  <input id="otp-email" type="email" required value={otpEmail} onChange={e => setOtpEmail(e.target.value)} disabled={otpSent} placeholder="name@example.com" className="block w-full h-12 px-3 border border-[#e5e5e5] bg-white text-sm focus:border-[#0891b2] focus:outline-none" />
+                  <input id="otp-email" autoComplete="username" type="email" required value={otpEmail} onChange={e => setOtpEmail(e.target.value)} disabled={otpSent} placeholder="name@example.com" className="block w-full h-12 px-3 border border-[#e5e5e5] bg-white text-sm focus:border-[#0891b2] focus:outline-none" />
                 </div>
                 {otpSent && (
                   <div className="space-y-1.5">
@@ -214,7 +218,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
                   <div className="relative">
                     <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5f5e5e]" />
                     <input
-                      id="email"
+                      id="email" autoComplete="username"
                       type="email"
                       required
                       value={email}
@@ -232,7 +236,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin, onOtpLogin, onSig
                   <div className="relative">
                     <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5f5e5e]" />
                     <input
-                      id="password"
+                      id="password" autoComplete="current-password"
                       type={showPassword ? 'text' : 'password'}
                       required
                       value={password}

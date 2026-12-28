@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Settings, Wifi, WifiOff, HardDrive, RotateCcw, Shield } from 'lucide-react';
+import { changeCashPassword } from '../api/cashApi';
 import { CollectorUser } from '../types';
 
 interface SettingsModalProps {
@@ -7,6 +8,7 @@ interface SettingsModalProps {
   isOffline: boolean;
   onToggleOffline: () => void;
   onResetData: () => void;
+  onPasswordChanged: () => void;
   onClose: () => void;
 }
 
@@ -15,8 +17,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOffline,
   onToggleOffline,
   onResetData,
+  onPasswordChanged,
   onClose,
 }) => {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  async function changePassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const fields = new FormData(event.currentTarget);
+    const current = String(fields.get('current'));
+    const next = String(fields.get('next'));
+    if (next !== fields.get('confirm')) return setError('New passwords do not match.');
+    if (next === current) return setError('Choose a different password.');
+    if (Array.from(next).length < 12 || new TextEncoder().encode(next).length > 72) return setError('Use at least 12 characters and at most 72 bytes.');
+    setSaving(true);
+    setError('');
+    try {
+      await changeCashPassword(current, next);
+      onPasswordChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change password.');
+      setSaving(false);
+    }
+  }
   const [cashLimit, setCashLimit] = useState('5,000,000');
   const [autoSyncInterval, setAutoSyncInterval] = useState('15');
 
@@ -41,6 +65,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Content */}
         <div className="p-6 overflow-y-auto space-y-6 bg-[#ffffff]">
+          <form className="space-y-3 text-sm" onSubmit={changePassword}>
+            <h2 className="font-bold">Change password</h2>
+            <p className="text-xs text-gray-600">Cash account <strong>{user.email}</strong>. Changing your password signs you out on all devices.</p>
+            <input type="hidden" autoComplete="username" value={user.email || ''} />
+            {([['current', 'Current password'], ['next', 'New password'], ['confirm', 'Confirm new password']] as const).map(([name, label]) => (
+              <label key={name} className="block text-xs font-semibold">{label}
+                <input type="password" name={name} required disabled={saving}
+                  autoComplete={name === 'current' ? 'current-password' : 'new-password'}
+                  minLength={name === 'current' ? 1 : 12} maxLength={72}
+                  className="mt-1 block w-full border border-gray-300 p-2 text-sm focus:border-cyan-600" />
+              </label>
+            ))}
+            <p className="text-xs text-gray-600">Use at least 12 characters and at most 72 bytes.</p>
+            {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+            <button type="submit" disabled={saving || isOffline} className="bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50">
+              {saving ? 'Changing password?' : isOffline ? 'Connect to change password' : 'Change password and sign out'}
+            </button>
+          </form>
           {/* Terminal Identity */}
           <div className="bg-[#f3f3f3] border border-[#e5e5e5] p-4">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#5f5e5e] block mb-2">
