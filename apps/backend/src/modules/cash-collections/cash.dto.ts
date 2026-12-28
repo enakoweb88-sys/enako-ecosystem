@@ -32,7 +32,7 @@ export class CreateCollectorDto {
   @IsString() @MinLength(12) @MaxLength(72) password!: string;
   @IsOptional() @IsString() @MaxLength(40) phone?: string;
   @IsOptional() @IsString() @MaxLength(200) branch?: string;
-  @IsOptional() @IsString() @MaxLength(100) role?: string;
+  @IsOptional() @IsIn(['Field Cash Collector', 'Senior Cash Officer', 'COO', 'Accountant']) role?: string;
   @IsOptional() @IsString() @MaxLength(128) terminalId?: string;
 }
 

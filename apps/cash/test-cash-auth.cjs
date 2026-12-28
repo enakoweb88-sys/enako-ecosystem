@@ -88,6 +88,19 @@ test('receipt requests cannot fall back to an unguarded email route or claim fai
   assert.equal(await s.api.sendCollectionNotificationEmail({id:'fixture-record'},'ignored@example.invalid'),false);assert.equal(calls.length,1);assert.ok(calls[0].url.endsWith('/cash-collections/send-receipt'));assert.deepEqual(JSON.parse(calls[0].options.body),{collectionId:'fixture-record'});
 });
 
+test('account creation sends the selected role and keeps credentials out of the profile', async () => {
+  for (const role of ['COO', 'Accountant']) {
+    const s = setup(async (_, options) => {
+      assert.equal(JSON.parse(options.body).role, role);
+      return response(true, { role, password: 'discard', accessPendingApproval: false });
+    });
+    const account = await s.api.createRemoteCollector({ role });
+    assert.equal(account.role, role);
+    assert.equal(account.accessPendingApproval, false);
+    assert.equal(account.password, undefined);
+  }
+});
+
 test('collector creation and deactivation failures remain failures', async () => {
   const s=setup(async()=>response(false,{}));await assert.rejects(()=>s.api.createRemoteCollector({}),/registration failed/);await assert.rejects(()=>s.api.deleteRemoteCollector('fixture','Fixture reason'),/deactivation failed/);
 });

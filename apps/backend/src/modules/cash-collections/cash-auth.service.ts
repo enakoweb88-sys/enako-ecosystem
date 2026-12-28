@@ -40,17 +40,17 @@ export class CashAuthService {
     if (!email) return {};
     const grants = this.policy.grants();
     const accounts = await this.prisma.cashUser.findMany({
-      where: { id: { in: Object.keys(grants) }, status: 'ACTIVE', email: { equals: email, mode: 'insensitive' } },
-      select: { id: true }, take: 2,
+      where: { OR: [{ id: { in: Object.keys(grants) } }, { assignedLevel: { in: ['coo', 'accountant'] } }], status: 'ACTIVE', email: { equals: email, mode: 'insensitive' } },
+      select: { id: true, assignedLevel: true }, take: 2,
     });
-    return accounts.length === 1 ? { email, cashLevel: grants[accounts[0].id] } : {};
+    return accounts.length === 1 ? { email, cashLevel: this.policy.resolve({ sub: accounts[0].id, assignedLevel: accounts[0].assignedLevel }) } : {};
   }
 
   async requestLoginCode(email: string, gatewayEmail?: string) {
     if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return { success: true };
     const normalized = email.trim().toLowerCase();
-    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: normalized, mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, email: true } });
-    const level = account && this.policy.resolve({ sub: account.id });
+    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: normalized, mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, assignedLevel: true, email: true } });
+    const level = account && this.policy.resolve({ sub: account.id, assignedLevel: account.assignedLevel });
     if (!account || !level || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) return { success: true };
 
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
@@ -71,8 +71,8 @@ export class CashAuthService {
   async requestPasswordResetCode(email: string, gatewayEmail?: string) {
     if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return { success: true };
     const normalized = email.trim().toLowerCase();
-    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: normalized, mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, email: true } });
-    const level = account && this.policy.resolve({ sub: account.id });
+    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: normalized, mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, assignedLevel: true, email: true } });
+    const level = account && this.policy.resolve({ sub: account.id, assignedLevel: account.assignedLevel });
     if (!account || level !== 'ceo' || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) return { success: true };
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
     await this.prisma.$transaction(async tx => {
@@ -87,8 +87,8 @@ export class CashAuthService {
 
   async resetPassword(email: string, code: string, newPassword: string, gatewayEmail?: string) {
     if (typeof email !== 'string' || typeof code !== 'string' || !/^\d{6}$/.test(code) || typeof newPassword !== 'string' || Buffer.byteLength(newPassword, 'utf8') > 72 || newPassword.length < 12) throw new UnauthorizedException('Invalid or expired reset code');
-    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: email.trim().toLowerCase(), mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, email: true } });
-    const level = account && this.policy.resolve({ sub: account.id });
+    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: email.trim().toLowerCase(), mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, assignedLevel: true, email: true } });
+    const level = account && this.policy.resolve({ sub: account.id, assignedLevel: account.assignedLevel });
     if (!account || level !== 'ceo' || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) throw new UnauthorizedException('Invalid or expired reset code');
     const challenge = await this.prisma.cashOtpChallenge.findFirst({ where: { cashUserId: account.id, purpose: 'password_reset', expiresAt: { gt: new Date() }, attempts: { lt: 5 } }, orderBy: { createdAt: 'desc' } });
     if (!challenge) throw new UnauthorizedException('Invalid or expired reset code');
@@ -112,8 +112,8 @@ export class CashAuthService {
 
   async verifyLoginCode(email: string, code: string, gatewayEmail?: string) {
     if (typeof email !== 'string' || typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new UnauthorizedException('Invalid or expired sign-in code');
-    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: email.trim().toLowerCase(), mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, email: true, fullName: true, terminalId: true, branch: true, passwordChangedAt: true } });
-    const level = account && this.policy.resolve({ sub: account.id });
+    const account = await this.prisma.cashUser.findFirst({ where: { email: { equals: email.trim().toLowerCase(), mode: 'insensitive' }, status: 'ACTIVE' }, select: { id: true, assignedLevel: true, email: true, fullName: true, terminalId: true, branch: true, passwordChangedAt: true } });
+    const level = account && this.policy.resolve({ sub: account.id, assignedLevel: account.assignedLevel });
     if (!account || !level || (gatewayEmail && !matchesCashGatewayIdentity(account, gatewayEmail, level))) throw new UnauthorizedException('Invalid or expired sign-in code');
     const challenge = await this.prisma.cashOtpChallenge.findFirst({ where: { cashUserId: account.id, purpose: 'login', expiresAt: { gt: new Date() }, attempts: { lt: 5 } }, orderBy: { createdAt: 'desc' } });
     if (!challenge) throw new UnauthorizedException('Invalid or expired sign-in code');
@@ -141,10 +141,10 @@ export class CashAuthService {
     const secret = this.secret();
     if (typeof identifier !== 'string' || identifier.length > 254 || typeof password !== 'string' || Buffer.byteLength(password, 'utf8') > 72) throw new UnauthorizedException('Invalid cash credentials or access not provisioned');
     const ids = Object.keys(this.policy.grants());
-    const candidates = ids.length ? await this.prisma.cashUser.findMany({
-      where: { id: { in: ids }, status: 'ACTIVE' },
-      select: { id: true, email: true, phone: true, fullName: true, passwordHash: true, passwordChangedAt: true, terminalId: true, branch: true },
-    }) : [];
+    const candidates = await this.prisma.cashUser.findMany({
+      where: { OR: [{ id: { in: ids } }, { assignedLevel: { in: ['coo', 'accountant'] } }], status: 'ACTIVE' },
+      select: { id: true, assignedLevel: true, email: true, phone: true, fullName: true, passwordHash: true, passwordChangedAt: true, terminalId: true, branch: true },
+    });
     const normalized = identifier.trim().toLowerCase();
     const matches = candidates.filter(user => {
       let terminal = '';
@@ -158,9 +158,9 @@ export class CashAuthService {
       await this.prisma.cashAuditLog.create({ data: { action: 'CASH_LOGIN_FAILED', entity: 'cash_session' } });
       throw new UnauthorizedException('Invalid cash credentials or access not provisioned');
     }
-    const grantedLevel = this.policy.resolve({ sub: user.id });
+    const grantedLevel = this.policy.resolve({ sub: user.id, assignedLevel: user.assignedLevel });
     if (gatewayEmail && !matchesCashGatewayIdentity(user, gatewayEmail, grantedLevel)) throw new UnauthorizedException('Gateway and application identities must match');
-    const cashLevel = this.policy.require({ sub: user.id }, 'session');
+    const cashLevel = this.policy.require({ sub: user.id, assignedLevel: user.assignedLevel }, 'session');
     const sid = randomUUID();
     const accessToken = await this.jwt.signAsync({ sub: user.id, sid, app: 'cash', v: user.passwordChangedAt?.getTime() ?? null }, { secret, algorithm: 'HS256', issuer: ISSUER, audience: AUDIENCE, expiresIn: TTL_SECONDS });
     await this.prisma.$transaction(async tx => {
@@ -182,11 +182,11 @@ export class CashAuthService {
     if (claims.app !== 'cash' || typeof claims.sid !== 'string' || typeof claims.sub !== 'string') throw new UnauthorizedException('Invalid cash session');
     const session = await this.prisma.cashSession.findFirst({ where: { id: claims.sid, cashUserId: claims.sub, revokedAt: null, expiresAt: { gt: new Date() } }, include: { user: true } });
     if (!session || session.tokenHash !== digest(token) || session.user.status !== 'ACTIVE' || claims.v !== (session.user.passwordChangedAt?.getTime() ?? null)) throw new UnauthorizedException('Cash session revoked');
-    return { sub: session.user.id, email: session.user.email, app: 'cash', cashLevel: this.policy.require({ sub: session.user.id }, 'session'), cashSessionId: session.id };
+    return { sub: session.user.id, assignedLevel: session.user.assignedLevel, email: session.user.email, app: 'cash', cashLevel: this.policy.require({ sub: session.user.id, assignedLevel: session.user.assignedLevel }, 'session'), cashSessionId: session.id };
   }
 
   async me(user: CashPrincipal) {
-    const account = await this.prisma.cashUser.findUniqueOrThrow({ where: { id: user.sub }, select: { id: true, email: true, fullName: true, branch: true, terminalId: true } });
+    const account = await this.prisma.cashUser.findUniqueOrThrow({ where: { id: user.sub }, select: { id: true, assignedLevel: true, email: true, fullName: true, branch: true, terminalId: true } });
     return this.profile(account, this.policy.require(user, 'session'));
   }
 

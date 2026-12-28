@@ -195,8 +195,11 @@ export async function fetchRemoteCollectors(): Promise<any[]> {
 
 export async function createRemoteCollector(collectorData: any): Promise<any> {
   const res = await cashFetch(API_BASE_URL + '/cash-collections/collectors', { method: 'POST', headers: cashHeaders(), body: JSON.stringify(collectorData) });
-  if (!res.ok) throw new Error('Collector registration failed. Check details and cash administrator access.');
-  return safeCollectorProfile(await res.json());
+  if (res.status === 409) throw new Error('This email already has a Cash account. Use a different email.');
+  if (res.status === 403) throw new Error('You do not have permission to assign this role.');
+  if (!res.ok) throw new Error('Account registration failed. Check the registration details and try again.');
+  const result = await res.json();
+  return { ...safeCollectorProfile(result), accessPendingApproval: result.accessPendingApproval !== false };
 }
 
 export async function deleteRemoteCollector(id: string, reason: string): Promise<boolean> {

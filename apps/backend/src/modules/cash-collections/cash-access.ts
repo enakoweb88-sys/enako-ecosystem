@@ -3,7 +3,8 @@ import { ConfigService } from '@nestjs/config';
 
 export type CashLevel = 'operator' | 'administrator' | 'ceo' | 'coo' | 'operations' | 'accountant';
 export type CashPermission = 'session' | 'records.read' | 'records.create' | 'records.update' | 'clients.read' | 'clients.create' | 'collectors.manage' | 'receipts.send' | 'finance.manage' | 'kyc.manage' | 'otc.read' | 'otc.create' | 'otc.payment.create' | 'otc.verify' | 'otc.correct' | 'otc.close';
-export type CashPrincipal = { sub: string; email: string; app: 'cash'; cashLevel: CashLevel; cashSessionId: string };
+type CashIdentity = { sub: string; assignedLevel?: string | null };
+export type CashPrincipal = CashIdentity & { email: string; app: 'cash'; cashLevel: CashLevel; cashSessionId: string };
 export const CASH_PERMISSION = 'cash:permission';
 const PERMISSIONS: CashPermission[] = ['session', 'records.read', 'records.create', 'records.update', 'clients.read', 'clients.create', 'collectors.manage', 'receipts.send', 'finance.manage', 'kyc.manage', 'otc.read', 'otc.create', 'otc.payment.create', 'otc.verify', 'otc.correct', 'otc.close'];
 const LEVELS: CashLevel[] = ['operator', 'administrator', 'ceo', 'coo', 'operations', 'accountant'];
@@ -30,12 +31,14 @@ export class CashAccessPolicy {
     }
   }
 
-  resolve(user: Pick<CashPrincipal, 'sub'>): CashLevel | undefined {
+  resolve(user: CashIdentity): CashLevel | undefined {
     const idGrants = this.grants();
-    return Object.prototype.hasOwnProperty.call(idGrants, user.sub) ? idGrants[user.sub] : undefined;
+    if (Object.prototype.hasOwnProperty.call(idGrants, user.sub)) return idGrants[user.sub];
+    // Only the server-loaded Cash account can supply a delegated role.
+    return user.assignedLevel === 'coo' || user.assignedLevel === 'accountant' ? user.assignedLevel : undefined;
   }
 
-  require(user: Pick<CashPrincipal, 'sub'> | undefined, permission: CashPermission): CashLevel {
+  require(user: CashIdentity | undefined, permission: CashPermission): CashLevel {
     if (!PERMISSIONS.includes(permission)) throw new ForbiddenException('Unknown cash permission');
     const level = user ? this.resolve(user) : undefined;
     if (!level) throw new ForbiddenException('Cash permission required');

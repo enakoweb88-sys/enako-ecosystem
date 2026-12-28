@@ -122,6 +122,7 @@ export class CashCollectionsService {
       const target = await tx.cashUser.findUnique({ where: { id },  });
       // Never suspend an unrelated/shared OS identity through cash administration.
       if (!target) throw new ForbiddenException('Cash collector not found');
+      if (target.assignedLevel && this.access.resolve(user) !== 'ceo') throw new ForbiddenException('Only the CEO can deactivate this account.');
       await tx.cashUser.update({ where: { id }, data: { status: 'SUSPENDED' } });
       await tx.cashSession.updateMany({ where: { cashUserId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       await this.audit(tx, user, 'CASH_COLLECTOR_DEACTIVATED', id, { reasonProvided: 'true' });
@@ -135,7 +136,10 @@ export class CashCollectionsService {
   }
 
   async createCollector(data: CreateCollectorDto, user: CashPrincipal) {
-    this.access.require(user, 'collectors.manage');
+    const actorLevel = this.access.require(user, 'collectors.manage');
+    const assignedLevel = data.role === 'COO' ? 'coo' : data.role === 'Accountant' ? 'accountant' : null;
+    if (assignedLevel && actorLevel !== 'ceo') throw new ForbiddenException('Only the CEO can assign this role.');
+    const jobLabel = assignedLevel || data.role === 'Senior Cash Officer' ? data.role! : 'Cash Collector';
     if (!data.password || data.password.length < 12 || Buffer.byteLength(data.password, 'utf8') > 72) throw new BadRequestException('Password must be at least 12 characters and at most 72 UTF-8 bytes');
     const email = data.email.trim().toLowerCase();
     if (await this.prisma.cashUser.findUnique({ where: { email }, select: { id: true } })) throw new ConflictException('Account already exists; no account information returned');
@@ -144,9 +148,9 @@ export class CashCollectionsService {
     const passwordHash = await bcrypt.hash(data.password, 12);
     const terminalId = 'TRM-' + randomUUID().slice(0, 13).toUpperCase();
     return this.prisma.$transaction(async tx => {
-      const created = await tx.cashUser.create({ data: { fullName, email, passwordHash, passwordChangedAt: new Date(), jobLabel: 'Cash Collector', phone: data.phone, branch: data.branch || '', terminalId }, select: collectorSelect });
-      await this.audit(tx, user, 'CASH_COLLECTOR_CREATED', created.id);
-      return { ...collectorResponse(created), accessPendingApproval: true };
+      const created = await tx.cashUser.create({ data: { fullName, email, passwordHash, passwordChangedAt: new Date(), jobLabel, assignedLevel, phone: data.phone, branch: data.branch || '', terminalId }, select: collectorSelect });
+      await this.audit(tx, user, 'CASH_COLLECTOR_CREATED', created.id, { jobLabel, assignedLevel: assignedLevel || 'pending' });
+      return { ...collectorResponse(created), accessPendingApproval: !assignedLevel };
     });
   }
 

@@ -52,7 +52,7 @@ function fixture() {
       findUnique: async ({ where }) => state.users.find(u => !['manager','employee'].includes(u.id) && matches(u, where)) || null,
       findUniqueOrThrow: async args => { const u = await prisma.cashUser.findUnique(args); if (!u) throw Error('missing fixture'); return u; },
       findFirst: async args => prisma.cashUser.findUnique(args),
-      create: async ({ data }) => { const u = { ...data, id: 'new-collector', status: 'ACTIVE', createdAt: new Date() }; state.users.push(u); return u; },
+      create: async ({ data }) => { const u = { ...data, id: data.email.split('@')[0] + '-collector', status: 'ACTIVE', createdAt: new Date() }; state.users.push(u); return u; },
       update: async ({ where, data }) => Object.assign(state.users.find(u => matches(u, where)), data),
     },
     transaction: { create: async ({ data }) => ({ id: 'fixture-ledger', ...data }), findUnique: async () => null },
@@ -153,8 +153,10 @@ test('cash security: real HTTP guards with disposable in-memory service fixtures
       const count=f.state.records.length; assert.equal((await call('/cash-collections/collectors/other','DELETE',{confirmation:'other',reason:'Fixture deactivation request'},admin)).status,200);
       assert.equal(f.state.records.length,count); assert.equal((await call('/cash-collections','GET',undefined,other)).status,401);
     });
-    await t.test('collector creation hashes password, fixes role and does not grant cash access automatically', async () => {
-      const r=await call('/cash-collections/collectors','POST',{fullName:'Fixture new collector',email:'new@example.invalid',password:fixturePassword,role:'CEO'},admin);
+    await t.test('collector creation rejects CEO role and does not grant cash access automatically', async () => {
+      const body={fullName:'Fixture new collector',email:'new@example.invalid',password:fixturePassword};
+      assert.equal((await call('/cash-collections/collectors','POST',{...body,role:'CEO'},admin)).status,400);
+      const r=await call('/cash-collections/collectors','POST',{...body,role:'Field Cash Collector'},admin);
       assert.equal(r.status,201); assertSanitized(r.data); assert.equal(r.data.accessPendingApproval,true);
       const u=f.state.users.find(u=>u.id==='new-collector'); assert.equal(await bcrypt.compare(fixturePassword,u.passwordHash),true); assert.equal(u.role,undefined); assert.equal(u.responsibilities,undefined);
       resetRate(); assert.equal((await call('/cash-auth/login','POST',{identifier:'new@example.invalid',password:fixturePassword})).status,401);
@@ -166,6 +168,35 @@ test('cash security: real HTTP guards with disposable in-memory service fixtures
       f.state.users.find(u=>u.id==='operator').passwordChangedAt=new Date(Date.now()+1000);
       assert.equal((await call('/cash-collections','GET',undefined,operator)).status,401);
       f.state.users.find(u=>u.id==='operator').passwordChangedAt=new Date(0); operator=await login('operator');
+    });
+    await t.test('only CEO can create COO and Accountant logins with distinct OTC permissions', async () => {
+      const path = '/cash-collections/collectors';
+      for (const role of ['COO', 'Accountant']) {
+        const key = role.toLowerCase();
+        const body = { fullName: 'Fixture ' + role, email: key + '@example.invalid', password: fixturePassword, role };
+        assert.equal((await call(path, 'POST', body, admin)).status, 403);
+        f.grants.admin = 'ceo';
+        f.settings.CASH_ACCESS_GRANTS = JSON.stringify(f.grants);
+        const result = await call(path, 'POST', body, admin);
+        f.grants.admin = 'administrator';
+        f.settings.CASH_ACCESS_GRANTS = JSON.stringify(f.grants);
+        assert.equal(result.status, 201);
+        assert.equal(result.data.role, role);
+        assert.equal(result.data.accessPendingApproval, false);
+        assertSanitized(result.data);
+        const token = await login(key);
+        const me = await call('/cash-auth/me', 'GET', undefined, token);
+        assert.equal(me.data.cashLevel, key);
+        assert.equal((await call(path, 'GET', undefined, token)).status, 403);
+        const principal = await app.get(CashAuthService).authenticate(token);
+        const policy = app.get(CashAccessPolicy);
+        assert.equal(policy.require(principal, 'otc.verify'), key);
+        if (key === 'coo') assert.equal(policy.require(principal, 'otc.close'), key);
+        else {
+          assert.throws(() => policy.require(principal, 'otc.create'));
+          assert.throws(() => policy.require(principal, 'otc.close'));
+        }
+      }
     });
     await t.test('grant removal is checked against server policy on each request', async () => {
       delete f.grants.operator; f.settings.CASH_ACCESS_GRANTS=JSON.stringify(f.grants); assert.equal((await call('/cash-collections','GET',undefined,operator)).status,403);

@@ -467,9 +467,10 @@ export default function App() {
   // Password exists only in the registration request, never profile state/storage.
   const handleAddAccount = async (data: CollectorRegistration) => {
     if (!canManageCollectors(user)) throw new Error('Cash administrator permission required');
-    const account: UserAccount = await createRemoteCollector(data);
+    const { accessPendingApproval, ...account } = await createRemoteCollector(data);
     setAccounts(previous => [account, ...previous]);
-    showToast('Collector account created. Access provisioning approval is required before login.', 'info');
+    if (accessPendingApproval) showToast('Account created. Access approval is required before sign-in.', 'info');
+    else showToast(account.role + ' account created. Sign in with the registered email through Cloudflare Access.', 'success');
   };
 
   // Add new client to database

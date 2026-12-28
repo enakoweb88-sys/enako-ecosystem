@@ -1427,6 +1427,7 @@ model CashUser {
   branch String @default("")
   terminalId String @unique
   jobLabel String @default("Cash Collector")
+  assignedLevel String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   collections CashCollection[]

@@ -148,7 +148,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
         const matchName = (acc.fullName || `${acc.firstName} ${acc.lastName}`).toLowerCase().includes(q);
         const matchEmail = (acc.email || '').toLowerCase().includes(q);
         const matchTerminal = (acc.terminalId || '').toLowerCase().includes(q);
-        if (!matchName && !matchEmail && !matchTerminal) return false;
+        if (!matchName && !matchEmail && !matchTerminal && !acc.role?.toLowerCase().includes(q)) return false;
       }
       if (branchFilter && acc.branch !== branchFilter) {
         return false;
@@ -206,9 +206,9 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
     }
     setIsSubmitting(true);
     try {
-      await onAddAccount({ firstName: firstName.trim(), lastName: lastName.trim(), fullName: (firstName + ' ' + lastName).trim(), email: email.trim().toLowerCase(), phone: phone.trim(), password, branch, role: 'Field Cash Collector', terminalId: '', status: 'ACTIVE' });
-      setFirstName(''); setLastName(''); setEmail(''); setPhone(''); setPassword(''); setIsAddModalOpen(false);
-    } catch { onShowToast('Registration failed. Check details and cash administrator access.', 'error'); }
+      await onAddAccount({ firstName: firstName.trim(), lastName: lastName.trim(), fullName: (firstName + ' ' + lastName).trim(), email: email.trim().toLowerCase(), phone: phone.trim(), password, branch, role, terminalId: '' });
+      setFirstName(''); setLastName(''); setEmail(''); setPhone(''); setPassword(''); setRole('Field Cash Collector'); setIsAddModalOpen(false);
+    } catch (err) { onShowToast(err instanceof Error ? err.message : 'Account creation failed.', 'error'); }
     finally { setIsSubmitting(false); }
   };
 
@@ -563,21 +563,21 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
             <span>Collector Management</span>
           </div>
           <h1 className="text-2xl font-bold text-[#1a1c1c] tracking-tight mt-1">
-            Cash Collectors Directory
+            Collectors and OTC accounts
           </h1>
           <p className="text-xs text-[#595959] mt-0.5">
-            Manage field cash agents, view standalone profile & collection history, and monitor live task assignments.
+            Manage Cash accounts, review collection history and monitor assignments.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
 {onAddAccount && (
             <button
-              onClick={() => setIsAddModalOpen(true)}
+              onClick={() => { setRole('Field Cash Collector'); setPassword(''); setIsAddModalOpen(true); }}
               className="px-6 py-2.5 bg-[#0891b2] hover:bg-[#0e7490] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
             >
               <UserPlus className="w-4 h-4" />
-              <span>Register New Collector</span>
+              <span>Create account</span>
             </button>
           )}
         </div>
@@ -745,11 +745,11 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
       {/* Modal: Register New Collector */}
       {isAddModalOpen && onAddAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white border border-[#e5e5e5] w-full max-w-lg shadow-xl">
+          <div className="bg-white border border-[#e5e5e5] w-full max-w-lg max-h-[90dvh] overflow-y-auto shadow-xl">
             <div className="p-5 border-b border-[#e5e5e5] flex justify-between items-center">
               <div>
-                <h3 className="text-lg font-bold text-[#1a1c1c]">Register Cash Collector</h3>
-                <p className="text-xs text-[#595959]">Create field terminal credentials for a collector</p>
+                <h3 className="text-lg font-bold text-[#1a1c1c]">Create Cash account</h3>
+                <p className="text-xs text-[#595959]">Choose the role and enter the sign-in details for the new user.</p>
               </div>
               <button onClick={() => setIsAddModalOpen(false)} className="text-[#595959] hover:text-[#1a1c1c] cursor-pointer">
                 <X className="w-5 h-5" />
@@ -761,7 +761,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-[#595959] mb-1">First Name *</label>
                   <input
-                    type="password"
+                    type="text"
                     required
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
@@ -824,30 +824,39 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-[#595959] mb-1">Role / Permission</label>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-[#595959] mb-1">Account role</label>
                   <select
-                    value={role}
+                    aria-label="Account role" value={role}
                     onChange={(e) => setRole(e.target.value)}
                     className="w-full bg-[#f9f9f9] border border-[#d6d6d6] p-2.5 text-xs text-[#1a1c1c] font-bold outline-none focus:border-[#0891b2]"
                   >
                     <option value="Field Cash Collector">Field Cash Collector</option>
                     <option value="Senior Cash Officer">Senior Cash Officer</option>
+                    {currentUser.cashLevel === 'ceo' && <>
+                      <option value="COO">Chief Operating Officer (COO)</option>
+                      <option value="Accountant">Accountant</option>
+                    </>}
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-[#595959] mb-1">Account password *</label>
                   <input
-                    type="text"
+                    type="password" autoComplete="new-password" minLength={12} maxLength={72}
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="account password"
+                    placeholder="At least 12 characters"
                     className="w-full bg-[#f9f9f9] border border-[#d6d6d6] p-2.5 text-xs text-[#1a1c1c] font-mono font-bold outline-none focus:border-[#0891b2]"
                   />
                 </div>
               </div>
 
+              <p className="text-xs text-gray-600" aria-live="polite">
+                {role === 'COO' ? 'Can create, verify and correct trades, record payments and close the trading day.'
+                  : role === 'Accountant' ? 'Can review and verify trades and payments. Cannot create or correct trades or close the day.'
+                  : 'Collector access requires approval before sign-in.'}
+              </p>
               <div className="pt-4 border-t border-[#e5e5e5] flex justify-end gap-3">
                 <button
                   type="button"
@@ -861,7 +870,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
                   disabled={isSubmitting}
                   className="px-6 py-2 bg-[#0891b2] hover:bg-[#0e7490] text-white text-xs font-bold uppercase tracking-wider shadow-xs disabled:opacity-50 cursor-pointer"
                 >
-                  {isSubmitting ? 'Registering...' : 'Register Collector'}
+                  {isSubmitting ? 'Creating...' : 'Create account'}
                 </button>
               </div>
             </form>
