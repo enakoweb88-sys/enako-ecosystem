@@ -43,7 +43,7 @@ import {
   authenticatePortalUser, verifyCashLoginCode, hasCashSession, restoreCashSession, logoutCashSession, CashProfile
 } from './api/cashApi';
 import { generateReceiptPdfBase64 } from './utils/exportUtils';
-import { beginCashSession, LAST_ACTIVITY_KEY, watchCashInactivity } from './utils/idleSession';
+import { beginCashSession, IDLE_TIMEOUT_MINUTES, LAST_ACTIVITY_KEY, watchCashInactivity } from './utils/idleSession';
 import { CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import {
   canConfigureSystem,
@@ -405,7 +405,7 @@ export default function App() {
     if (!user.isLoggedIn) return;
     return watchCashInactivity(() => {
       handleLogout();
-      setToastMessage({ text: 'Signed out after 5 minutes of inactivity. Please sign in again.', type: 'info' });
+      setToastMessage({ text: 'Signed out after ' + IDLE_TIMEOUT_MINUTES + ' minutes of inactivity. Please sign in again.', type: 'info' });
     });
   }, [user.isLoggedIn, handleLogout]);
 
