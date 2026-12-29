@@ -1,3 +1,4 @@
+import { cashDisplayName } from '../utils/cashDisplayName';
 import { cashDocumentUrl } from '../api/cashApi';
 import React, { useState } from 'react';
 import { 
@@ -51,7 +52,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onUpdateCollectionPhoto,
 }) => {
   const isCeoOrManager = hasOperationalAccess(user);
-  const firstName = user?.name ? user.name.trim().split(' ')[0] : 'Collector';
+  const firstName = user?.name ? cashDisplayName(user.id, user.name).trim().split(' ')[0] : 'Collector';
 
   // Helper to check if a collection was logged today (daily transactions)
   const isToday = (ts?: string | number | Date) => {
@@ -1369,7 +1370,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </td>
                   <td className="p-3.5 font-bold text-slate-900">{col.clientName}</td>
                   <td className="p-3.5 font-mono font-bold text-slate-900">{formatXAF(col.amount)} FCFA</td>
-                  <td className="p-3.5 font-semibold text-slate-600">{col.assignedCollectorName || 'Field Agent'}</td>
+                  <td className="p-3.5 font-semibold text-slate-600">{cashDisplayName(col.assignedCollectorId, col.assignedCollectorName || 'Field Agent')}</td>
                   <td className="p-3.5 text-slate-600">{col.depositDestination || 'Cash Collection'}</td>
                   <td className="p-3.5 text-right">
                     <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${

@@ -3,7 +3,7 @@ import { BadRequestException, Body, ConflictException, Controller, Delete, Forbi
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsInt, IsString, Matches, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'crypto';
 import { CurrentUser, JwtUser } from '../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../common/jwt-auth.guard';
@@ -14,7 +14,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { decryptVault, encryptVault, vaultDigest } from './vault.crypto';
 import { VaultCodeDto, VaultPlatformDto } from './vault.dto';
 
+class AccountDetails {
+  @IsString() @Matches(/\S/) @MaxLength(200) name!: string;
+  @IsOptional() @IsEmail() @MaxLength(254) email?: string;
+  @IsOptional() @IsString() @MaxLength(40) phone?: string;
+  @IsIn(['none', 'email', 'sms', 'authenticator', 'other']) verification!: string;
+}
 class Entry {
+  @IsOptional() @ValidateNested() @Type(() => AccountDetails) account?: AccountDetails;
   @IsString() @Matches(/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/) key!: string;
   @IsString() @Matches(/\S/) @MaxLength(80) type!: string;
   @IsString() @MinLength(1) @MaxLength(16384) value!: string;
@@ -27,7 +34,8 @@ class Version {
 class Contents extends Version {
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => Entry) entries!: Entry[];
 }
-const expiry = () => new Date(Date.now() + 300000);
+const codeExpiry = () => new Date(Date.now() + 5 * 60_000);
+const unlockExpiry = () => new Date(Date.now() + 15 * 60_000);
 const summary = { id: true, name: true, version: true };
 
 @Controller('secrets')
@@ -60,7 +68,7 @@ export class SecretsController {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 73))::text`;
       const last = await tx.secretAccess.findUnique({ where: { userId } });
       if (last && Date.now() - last.requestedAt.getTime() < 60000) throw new HttpException('Wait one minute before requesting another code', 429);
-      const data = { sessionId: user.sid!, codeHash, attempts: 0, requestedAt: new Date(), expiresAt: expiry(), tokenHash: null };
+      const data = { sessionId: user.sid!, codeHash, attempts: 0, requestedAt: new Date(), expiresAt: codeExpiry(), tokenHash: null };
       await tx.secretAccess.upsert({ where: { userId }, create: { userId, ...data }, update: data });
       await this.audit(tx, user, 'SECRETS_CODE_REQUESTED');
     });
@@ -89,13 +97,26 @@ export class SecretsController {
         return null;
       }
       const token = randomBytes(32).toString('hex');
-      const expiresAt = expiry();
+      const expiresAt = unlockExpiry();
       await tx.secretAccess.update({ where: { userId }, data: { codeHash: null, tokenHash: this.digest(user, 'token', token), expiresAt } });
       await this.audit(tx, user, 'SECRETS_UNLOCKED');
-      return { token, expiresAt };
+      return { token, expiresAt, accountFields: true };
     });
     if (!result) throw new ForbiddenException('Invalid, expired or already used code.');
     return result;
+  }
+
+  @Post('activity')
+  @Header('Cache-Control', 'private, no-store')
+  async activity(@CurrentUser() user: JwtUser, @Headers('x-vault-token') token: string) {
+    if (!/^[a-f0-9]{64}$/.test(token || '')) throw new ForbiddenException('Unlock Secrets first');
+    const expiresAt = unlockExpiry();
+    const result = await this.db.secretAccess.updateMany({
+      where: { userId: user.sub, sessionId: user.sid, tokenHash: this.digest(user, 'token', token), expiresAt: { gt: new Date() } },
+      data: { expiresAt },
+    });
+    if (!result.count) throw new ForbiddenException('Unlock Secrets first');
+    return { expiresAt };
   }
 
   @Post('lock')
@@ -157,6 +178,9 @@ export class SecretsController {
     const key = await this.unlocked(user, token);
     if (dto.entries.some(e => Array.isArray(e)) || new Set(dto.entries.map(e => e.key)).size !== dto.entries.length) {
       throw new BadRequestException('Use a unique key for each credential');
+    }
+    if (dto.entries.some(entry => entry.account && (Array.isArray(entry.account) || entry.type !== 'Password'))) {
+      throw new BadRequestException('Account details require a password entry');
     }
     const ciphertext = encryptVault(key, id, dto.entries);
     return this.db.$transaction(async tx => {

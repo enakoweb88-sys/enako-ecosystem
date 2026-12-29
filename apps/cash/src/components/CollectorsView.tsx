@@ -1,3 +1,4 @@
+import { cashDisplayName } from '../utils/cashDisplayName';
 import React, { useState, useMemo } from 'react';
 import { 
   Users, 
@@ -145,7 +146,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
     return accounts.filter((acc) => {
       if (search.trim()) {
         const q = search.toLowerCase();
-        const matchName = (acc.fullName || `${acc.firstName} ${acc.lastName}`).toLowerCase().includes(q);
+        const matchName = (cashDisplayName(acc.id, acc.fullName || `${acc.firstName} ${acc.lastName}`)).toLowerCase().includes(q);
         const matchEmail = (acc.email || '').toLowerCase().includes(q);
         const matchTerminal = (acc.terminalId || '').toLowerCase().includes(q);
         if (!matchName && !matchEmail && !matchTerminal && !acc.role?.toLowerCase().includes(q)) return false;
@@ -284,7 +285,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
 
       const safePeriodLabel = periodInfo.label.replace(/\s+/g, '_');
       doc.save(`Collector_Statement_${selectedCollector.terminalId}_${safePeriodLabel}.pdf`);
-      onShowToast(`Monthly PDF Statement (${periodInfo.label}) generated for ${selectedCollector.fullName}!`, 'success');
+      onShowToast(`Monthly PDF Statement (${periodInfo.label}) generated for ${cashDisplayName(selectedCollector.id, selectedCollector.fullName)}!`, 'success');
     } catch (e) {
       onShowToast('Failed to generate PDF report.', 'error');
     }
@@ -313,7 +314,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
     XLSX.utils.book_append_sheet(wb, ws, 'Collector Statement');
     const safePeriodLabel = periodInfo.label.replace(/\s+/g, '_');
     XLSX.writeFile(wb, `Collector_History_${selectedCollector.terminalId}_${safePeriodLabel}.xlsx`);
-    onShowToast(`Excel statement (${periodInfo.label}) downloaded for ${selectedCollector.fullName}!`, 'success');
+    onShowToast(`Excel statement (${periodInfo.label}) downloaded for ${cashDisplayName(selectedCollector.id, selectedCollector.fullName)}!`, 'success');
   };
 
   // RENDER STANDALONE COLLECTOR PROFILE & HISTORY PAGE IF A COLLECTOR IS SELECTED
@@ -337,7 +338,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
               <span>Back to Collectors Directory</span>
             </button>
             <h1 className="text-2xl font-bold text-[#1a1c1c] tracking-tight">
-              Collector Profile: {selectedCollector.fullName}
+              Collector Profile: {cashDisplayName(selectedCollector.id, selectedCollector.fullName)}
             </h1>
             <p className="text-xs text-[#595959] mt-0.5">
               Terminal ID: <strong className="text-[#1a1c1c]">{selectedCollector.terminalId}</strong> · Branch: {selectedCollector.branch}
@@ -364,7 +365,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
             {onDeleteAccount && (
               <button
                 onClick={() => {
-                  if (window.confirm(`Deactivate collector ${selectedCollector.fullName || selectedCollector.firstName}? Their collection history will be retained.`)) {
+                  if (window.confirm(`Deactivate collector ${cashDisplayName(selectedCollector.id, selectedCollector.fullName || selectedCollector.firstName)}? Their collection history will be retained.`)) {
                     onDeleteAccount(selectedCollector.id);
                     setSelectedCollector(null);
                   }
@@ -439,10 +440,10 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
           <div className="bg-white p-6 border border-[#e5e5e5] shadow-xs space-y-3 md:col-span-1">
             <div className="flex items-center gap-3">
               <div className="h-12 w-12 rounded-full bg-[#ecfeff] border border-[#a5f3fc] flex items-center justify-center font-black text-lg text-[#0891b2]">
-                {selectedCollector.firstName[0]?.toUpperCase() || 'C'}
+                {cashDisplayName(selectedCollector.id, selectedCollector.firstName)[0]?.toUpperCase() || 'C'}
               </div>
               <div>
-                <h3 className="font-bold text-base text-[#1a1c1c]">{selectedCollector.fullName}</h3>
+                <h3 className="font-bold text-base text-[#1a1c1c]">{cashDisplayName(selectedCollector.id, selectedCollector.fullName)}</h3>
                 <span className="px-2 py-0.5 bg-[#dcfce7] text-[#166534] border border-[#86efac] text-[9px] font-black uppercase tracking-wider">
                   {selectedCollector.status || 'ACTIVE'}
                 </span>
@@ -484,7 +485,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
               <h3 className="text-sm font-bold text-[#1a1c1c] uppercase tracking-wider">
                 Collection History & Audit Log ({periodInfo.label})
               </h3>
-              <p className="text-xs text-[#595959]">Showing {filteredCollectorHistory.length} collection records handled by {selectedCollector.fullName}</p>
+              <p className="text-xs text-[#595959]">Showing {filteredCollectorHistory.length} collection records handled by {cashDisplayName(selectedCollector.id, selectedCollector.fullName)}</p>
             </div>
 
             <div className="relative w-full md:w-80">
@@ -673,10 +674,10 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
                       <div className="h-10 w-10 rounded-full bg-[#ecfeff] border border-[#a5f3fc] flex items-center justify-center font-bold text-sm text-[#0891b2] group-hover:bg-[#0891b2] group-hover:text-white transition-colors">
-                        {acc.firstName[0]?.toUpperCase() || 'C'}
+                        {cashDisplayName(acc.id, acc.firstName)[0]?.toUpperCase() || 'C'}
                       </div>
                       <div>
-                        <h3 className="font-bold text-sm text-[#1a1c1c] group-hover:text-[#0891b2] transition-colors">{acc.fullName || `${acc.firstName} ${acc.lastName}`}</h3>
+                        <h3 className="font-bold text-sm text-[#1a1c1c] group-hover:text-[#0891b2] transition-colors">{cashDisplayName(acc.id, acc.fullName || `${acc.firstName} ${acc.lastName}`)}</h3>
                         <p className="text-[11px] text-[#595959] font-medium">{acc.role || 'Cash Collector'}</p>
                       </div>
                     </div>
@@ -690,7 +691,7 @@ export const CollectorsView: React.FC<CollectorsViewProps> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (window.confirm(`Deactivate collector ${acc.fullName || acc.firstName}? Their collection history will be retained.`)) {
+                            if (window.confirm(`Deactivate collector ${cashDisplayName(acc.id, acc.fullName || acc.firstName)}? Their collection history will be retained.`)) {
                               onDeleteAccount(acc.id);
                             }
                           }}

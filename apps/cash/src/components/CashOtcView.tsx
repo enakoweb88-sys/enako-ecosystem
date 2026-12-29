@@ -1,3 +1,4 @@
+import { cashDisplayName } from '../utils/cashDisplayName';
 import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowLeft, ArrowLeftRight, Ban, CalendarDays, ChartNoAxesColumnIncreasing, Check, CheckCircle2,
@@ -210,7 +211,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void
               </div>
               <div className="rounded-xl border border-slate-200">
                 <div className="border-b border-slate-100 px-4 py-3 text-sm font-extrabold">Recent daily closes</div>
-                {closes.length ? <div className="divide-y divide-slate-100">{closes.slice(0, 8).map(close => <div key={close.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"><span className="font-bold">{String(close.businessDate).slice(0, 10)}</span><span className="text-slate-500">Closed by {close.closedBy?.fullName || 'Manager'} · {new Date(close.closedAt).toLocaleString()}</span><CheckCircle2 className="h-4 w-4 text-emerald-600" /></div>)}</div> : <p className="px-4 py-5 text-sm text-slate-500">No closed days are available for this account.</p>}
+                {closes.length ? <div className="divide-y divide-slate-100">{closes.slice(0, 8).map(close => <div key={close.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"><span className="font-bold">{String(close.businessDate).slice(0, 10)}</span><span className="text-slate-500">Closed by {cashDisplayName(close.closedBy?.id, close.closedBy?.fullName || 'Manager')} · {new Date(close.closedAt).toLocaleString()}</span><CheckCircle2 className="h-4 w-4 text-emerald-600" /></div>)}</div> : <p className="px-4 py-5 text-sm text-slate-500">No closed days are available for this account.</p>}
               </div>
             </div>
           ) : (
@@ -224,7 +225,7 @@ export const CashOtcView: React.FC<{ user: CollectorUser; onNewTrade: () => void
                     {!loading && trades.map(trade => <React.Fragment key={trade.id}>
                       <tr className="hover:bg-slate-50/80">
                         <td className="px-4 py-3"><div className="font-bold">{new Date(trade.tradeDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div><div className="mt-0.5 text-[11px] text-slate-400">{trade.reference}</div></td>
-                        <td className="px-4 py-3"><div className="font-bold">{trade.counterparty}</div><div className="mt-0.5 text-[11px] text-slate-400">Registered by {trade.createdBy?.name || 'Staff'}</div></td>
+                        <td className="px-4 py-3"><div className="font-bold">{trade.counterparty}</div><div className="mt-0.5 text-[11px] text-slate-400">Registered by {cashDisplayName(trade.createdBy?.id, trade.createdBy?.name || 'Staff')}</div></td>
                         <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${trade.tradeType === 'BUY' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>{trade.tradeType}</span></td>
                         <td className="px-4 py-3"><span className="font-bold">{trade.asset}</span><span className="ml-1 text-slate-500">{volumeText(trade.volume)}</span></td>
                         <td className="px-4 py-3">{new Intl.NumberFormat('en-US').format(trade.rateXaf)}</td>
@@ -304,7 +305,7 @@ const TradeDetails: React.FC<{ trade: CashOtcTrade; auditEvents: any[]; mayVerif
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-extrabold">Payments & evidence</h3><span className="text-xs text-slate-500">Total {money(trade.totalXaf)} · Paid {money(trade.paidXaf)}</span></div>
       {trade.payments.length ? trade.payments.map(payment => <div key={payment.id} className="rounded-xl border border-slate-200 bg-white p-3">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-bold">{payment.direction === 'RECEIVED' ? 'Received' : 'Paid'} · {money(payment.amountXaf)}</p><p className="mt-1 text-xs text-slate-500">{payment.reference} · {payment.method.replace('_', ' ')} · {localDateTime(payment.paidAt)}</p><p className="mt-1 text-xs text-slate-500">Entered by {payment.createdBy?.name || 'Staff'} · evidence {payment.verificationStatus.toLowerCase()}</p></div>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-bold">{payment.direction === 'RECEIVED' ? 'Received' : 'Paid'} · {money(payment.amountXaf)}</p><p className="mt-1 text-xs text-slate-500">{payment.reference} · {payment.method.replace('_', ' ')} · {localDateTime(payment.paidAt)}</p><p className="mt-1 text-xs text-slate-500">Entered by {cashDisplayName(payment.createdBy?.id, payment.createdBy?.name || 'Staff')} · evidence {payment.verificationStatus.toLowerCase()}</p></div>
           <div className="flex flex-wrap gap-1.5">{payment.receiptUrl && <><button onClick={() => onReceipt(payment.receiptUrl!, 'view', payment.reference)} className="flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold text-blue-700"><Eye className="h-3.5 w-3.5" />View</button><button onClick={() => onReceipt(payment.receiptUrl!, 'download', payment.reference)} className="flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold"><Download className="h-3.5 w-3.5" />Download</button></>}
             {mayVerify && payment.verificationStatus !== 'VERIFIED' && <button disabled={busy} onClick={() => onVerifyPayment(payment.id)} className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-xs font-bold text-white"><ShieldCheck className="h-3.5 w-3.5" />Verify</button>}
             {mayCorrect && !payment.voidedAt && <button disabled={busy} onClick={() => onVoidPayment(payment.id)} className="flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1.5 text-xs font-bold text-rose-700"><Ban className="h-3.5 w-3.5" />Void</button>}
@@ -313,8 +314,8 @@ const TradeDetails: React.FC<{ trade: CashOtcTrade; auditEvents: any[]; mayVerif
     </div>
     <div className="rounded-xl border border-slate-200 bg-white p-3">
       <h3 className="mb-3 flex items-center gap-2 font-extrabold"><History className="h-4 w-4 text-blue-700" />Audit trail</h3>
-      {auditEvents.length ? <div className="max-h-64 space-y-3 overflow-y-auto">{auditEvents.map(event => <div key={event.id} className="border-l-2 border-blue-200 pl-3"><p className="text-sm font-bold">{String(event.action).replace(/_/g, ' ').toLowerCase()}</p><p className="text-xs text-slate-500">{event.actor?.fullName || 'Staff'} · {new Date(event.createdAt).toLocaleString()}</p>{event.reason && <p className="mt-1 text-xs text-slate-600">Reason: {event.reason}</p>}</div>)}</div> : <p className="text-sm text-slate-500">Open history to load this trade’s changes and payment events.</p>}
-      <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">Trade verification: <b>{trade.verificationStatus}</b>{trade.verifiedBy ? ` · ${trade.verifiedBy.name}` : ''}</p>
+      {auditEvents.length ? <div className="max-h-64 space-y-3 overflow-y-auto">{auditEvents.map(event => <div key={event.id} className="border-l-2 border-blue-200 pl-3"><p className="text-sm font-bold">{String(event.action).replace(/_/g, ' ').toLowerCase()}</p><p className="text-xs text-slate-500">{cashDisplayName(event.actor?.id, event.actor?.fullName || 'Staff')} · {new Date(event.createdAt).toLocaleString()}</p>{event.reason && <p className="mt-1 text-xs text-slate-600">Reason: {event.reason}</p>}</div>)}</div> : <p className="text-sm text-slate-500">Open history to load this trade’s changes and payment events.</p>}
+      <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">Trade verification: <b>{trade.verificationStatus}</b>{trade.verifiedBy ? ` · ${cashDisplayName(trade.verifiedBy.id, trade.verifiedBy.name)}` : ''}</p>
     </div>
   </div>
 );

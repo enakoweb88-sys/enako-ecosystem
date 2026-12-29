@@ -1,3 +1,4 @@
+import { cashDisplayName } from '../utils/cashDisplayName';
 import React from 'react';
 import { X, User, Shield, Building, Key, LogOut } from 'lucide-react';
 import { CollectorUser } from '../types';
@@ -36,10 +37,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         <div className="p-6 overflow-y-auto space-y-6 bg-[#ffffff]">
           <div className="flex items-center gap-4 border-b border-[#e5e5e5] pb-4">
             <div className="w-14 h-14 bg-[#0891b2] text-white flex items-center justify-center text-2xl font-bold rounded-full shadow-sm">
-              {user.avatarLetter}
+              {cashDisplayName(user.id, user.avatarLetter)[0]}
             </div>
             <div>
-              <h3 className="text-lg font-bold text-[#1a1c1c]">{user.name}</h3>
+              <h3 className="text-lg font-bold text-[#1a1c1c]">{cashDisplayName(user.id, user.name)}</h3>
               <p className="text-xs font-mono text-[#0891b2] font-semibold">{user.id}</p>
               <p className="text-xs text-[#5f5e5e]">{user.email}</p>
             </div>

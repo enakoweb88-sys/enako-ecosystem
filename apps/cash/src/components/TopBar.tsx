@@ -1,3 +1,4 @@
+import { cashDisplayName } from '../utils/cashDisplayName';
 import React, { useState } from 'react';
 import {
   Menu,
@@ -134,7 +135,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={onOpenProfile}
             className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center text-[#0891b2] hover:bg-[#eeeeee] transition-colors"
-            title={`${user.name} (${user.id})`}
+            title={`${cashDisplayName(user.id, user.name)} (${user.id})`}
             aria-label="Profile"
           >
             <UserIcon className="w-4 h-4" />

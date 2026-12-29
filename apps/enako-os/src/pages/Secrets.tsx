@@ -3,9 +3,12 @@ import { FolderKey, Lock, ShieldCheck } from 'lucide-react';
 import { ApiError, apiRequest } from '../lib/api/core';
 import { useAuth } from '../lib/auth';
 
-type Access = { token: string; expiresAt: string };
+import { useSecretsSession, type Access } from '../lib/SecretsSession';
+
+type Account = { name: string; email?: string; phone?: string; verification: 'none' | 'email' | 'sms' | 'authenticator' | 'other' };
+const types = ['API key', 'Password', 'Environment variable', 'Database URL', 'Access token', 'Client ID', 'Client secret'];
 type Group = { id: string; name: string; version: number };
-type Entry = { key: string; type: string; value: string; explanation: string; instructions: string };
+type Entry = { account?: Account; key: string; type: string; value: string; explanation: string; instructions: string };
 type OpenGroup = Group & { entries: Entry[] };
 const button = 'rounded-xl bg-teal-700 px-4 py-2.5 font-semibold text-white hover:bg-teal-800 disabled:opacity-50';
 const secondary = 'rounded-xl border border-slate-300 px-3 py-2 font-semibold hover:bg-slate-100 disabled:opacity-50';
@@ -15,7 +18,7 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : 'Please try a
 
 export default function Secrets() {
   const { user } = useAuth();
-  const [access, setAccess] = useState<Access>();
+  const { access, setAccess } = useSecretsSession();
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -34,12 +37,7 @@ export default function Secrets() {
       window.removeEventListener('pageshow', tick);
     };
   }, []);
-  useEffect(() => {
-    if (access && remaining <= 0) {
-      setAccess(undefined);
-      setError('Secrets locked after five minutes. Request a fresh code.');
-    }
-  }, [access, remaining]);
+
 
   function lock() {
     setAccess(undefined);
@@ -74,7 +72,7 @@ export default function Secrets() {
         <div><h1 className="text-2xl font-bold">Secrets</h1><p className="text-slate-300">Private credential groups</p></div>
       </div>
       {access && remaining > 0 && <div className="flex items-center gap-4">
-        <span className={'tabular-nums ' + (remaining <= 60 ? 'text-amber-300' : '')}>Locks in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</span>
+        <span className="text-sm text-teal-100">Unlocked during this active OS session</span>
         <button className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 font-semibold text-slate-900" onClick={lock}><Lock size={16} />Lock now</button>
       </div>}
     </header>
@@ -171,6 +169,9 @@ function Groups({ access, lock }: { access: Access; lock: () => void }) {
       </section> : <form key={current.id} className={card} autoComplete="off" onSubmit={e => {
         e.preventDefault();
         void run(async () => {
+          if (!access.accountFields && current.entries.some(row => row.account)) {
+            throw new Error('Account fields require the updated server. Lock and verify again after the update.');
+          }
           const { version } = await request<{ version: number }>('/' + current.id, 'PUT', { version: current.version, entries: current.entries });
           setCurrent({ ...current, version });
           setDirty(false);
@@ -178,30 +179,63 @@ function Groups({ access, lock }: { access: Access; lock: () => void }) {
         });
       }}>
         <h2 className="break-words text-xl font-semibold">{current.name}</h2>
-        <p className="text-slate-600">Save before the timer ends. Setup notes are for reference only. Nothing is sent to your provider.</p>
+        <p className="text-slate-600">Locks after 15 minutes of inactivity or when you sign out. Save before leaving this page.</p>
         <fieldset disabled={busy} className="min-w-0 space-y-5">
           {current.entries.map((row, i) => {
             const update = (patch: Partial<Entry>) => change(current.entries.map((item, index) => index === i ? { ...item, ...patch } : item));
+            const account = row.type === 'Password' ? row.account ?? { name: row.key, verification: 'none' as const } : undefined;
+            function updateAccount(patch: Partial<Account>) {
+              if (!account) return;
+              update({ account: { ...account, ...patch }, key: row.key || 'ACCOUNT_' + crypto.randomUUID() });
+            }
+            const changeType = (type: string) => {
+              if (row.account && type !== 'Password' && !window.confirm('Changing type removes account details. Keep the password as the new value?')) return;
+              setVisible(-1);
+              update({ type, account: undefined, key: row.account && row.key.startsWith('ACCOUNT_') ? '' : row.key });
+            };
             return <section key={i} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
               <div className="grid gap-3 md:grid-cols-2">
-                <label>Key or variable name<input required className={field + ' font-mono'} maxLength={128} pattern="[A-Za-z_][A-Za-z0-9_.\-]*" value={row.key} onChange={e => update({ key: e.target.value })} /></label>
-                <label>Credential type<input required className={field} list="secret-types" maxLength={80} value={row.type} onChange={e => update({ type: e.target.value })} /></label>
+                <label>Credential type
+                  <select className={field} value={types.includes(row.type) ? row.type : 'custom'} onChange={e => changeType(e.target.value === 'custom' ? '' : e.target.value)}>
+                    {types.map(t => <option key={t} value={t}>{t === 'Password' ? 'Account password' : t}</option>)}
+                    <option value="custom">Custom type</option>
+                  </select>
+                </label>
+                {account ? <label>Account name
+                  <input required autoComplete="off" className={field} maxLength={200} value={account.name} placeholder="e.g. Company email" onChange={e => updateAccount({ name: e.target.value })} />
+                </label> : <label>{row.type === 'Environment variable' ? 'Variable name' : 'Key name'}
+                  <input required className={field + ' font-mono'} maxLength={128} pattern="[A-Za-z_][A-Za-z0-9_.\-]*" value={row.key} onChange={e => update({ key: e.target.value })} />
+                </label>}
+                {!types.includes(row.type) && <label>Custom type<input required className={field} maxLength={80} value={row.type} onChange={e => update({ type: e.target.value })} /></label>}
+                {account && <>
+                  <label>Email address<input type="email" autoComplete="off" className={field} maxLength={254} value={account.email || ''} onChange={e => updateAccount({ email: e.target.value || undefined })} /></label>
+                  <label>Phone number (optional)<input type="tel" autoComplete="off" className={field} maxLength={40} value={account.phone || ''} onChange={e => updateAccount({ phone: e.target.value || undefined })} /></label>
+                </>}
               </div>
-              <label className="block">Value
+              <label className="block">{account ? 'Password' : row.type === 'API key' ? 'API key value' : row.type === 'Environment variable' ? 'Variable value' : 'Value'}
                 <span className="flex items-center gap-2">
                   <input required type={visible === i ? 'text' : 'password'} autoComplete="new-password" spellCheck={false} className={field + ' min-w-0 font-mono'} maxLength={16384} value={row.value} onChange={e => update({ value: e.target.value })} />
                   <button type="button" className={secondary} onClick={() => setVisible(visible === i ? -1 : i)}>{visible === i ? 'Hide' : 'Show'}</button>
                 </span>
               </label>
-              <label className="block">Explanation<textarea className={field} maxLength={2000} value={row.explanation} onChange={e => update({ explanation: e.target.value })} /></label>
-              <label className="block">Provider setup instructions<textarea className={field} maxLength={4000} value={row.instructions} onChange={e => update({ instructions: e.target.value })} /></label>
+              {account && <label className="block">Two-step verification
+                <select className={field} value={account.verification} onChange={e => updateAccount({ verification: e.target.value as Account['verification'] })}>
+                  <option value="none">None</option>
+                  <option value="email">Email code (OTP)</option>
+                  <option value="sms">SMS code (OTP)</option>
+                  <option value="authenticator">Authenticator app</option>
+                  <option value="other">Other method</option>
+                </select>
+              </label>}
+              {(!account || row.explanation) && <label className="block">Explanation<textarea className={field} maxLength={2000} value={row.explanation} onChange={e => update({ explanation: e.target.value })} /></label>}
+              <label className="block">{account ? 'Sign-in and verification instructions' : 'Provider setup instructions'}<textarea placeholder={account ? 'Describe where to get the code or which authenticator app to use. Do not enter a temporary code.' : undefined} className={field} maxLength={4000} value={row.instructions} onChange={e => update({ instructions: e.target.value })} /></label>
               <button type="button" className="font-semibold text-red-700" onClick={() => {
                 setVisible(-1);
                 change(current.entries.filter((_, index) => index !== i));
               }}>Remove credential</button>
             </section>;
           })}
-          <datalist id="secret-types">{['API key', 'Password', 'Database URL', 'Access token', 'Client ID', 'Client secret', 'Environment variable'].map(t => <option key={t} value={t} />)}</datalist>
+
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className={secondary} disabled={current.entries.length >= 100} onClick={() => change([...current.entries, { key: '', type: 'API key', value: '', explanation: '', instructions: '' }])}>+ Add credential</button>
             <button className={button} disabled={!dirty}>Save changes</button>

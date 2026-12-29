@@ -1,3 +1,4 @@
+import { cashDisplayName } from './utils/cashDisplayName';
 import { saveCollectionReceipt } from './api/cashApi';
 import { reconcileCollections } from './utils/collectionSync';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -703,7 +704,7 @@ export default function App() {
         {/* Active Page View */}
         <main className="flex-1 p-3 sm:p-6 lg:p-10 overflow-y-auto min-w-0">
           {currentView === 'new-trade' && canRegisterDailyTrade(user) && (
-            <NewTradePage userName={user.name} initialType={tradeType} onClose={returnToTrades} onSaved={() => { showToast('Trade registered.', 'success'); returnToTrades(); }} />
+            <NewTradePage userName={cashDisplayName(user.id, user.name)} initialType={tradeType} onClose={returnToTrades} onSaved={() => { showToast('Trade registered.', 'success'); returnToTrades(); }} />
           )}
           {currentView === 'daily-trades' && hasDailyTradeAccess(user) && !isCooUser(user) && (
             <CashOtcView user={user} onNewTrade={() => requestTradeRegistration('SELL')} />

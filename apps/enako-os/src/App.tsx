@@ -35,6 +35,7 @@ import DashboardLayout from './layouts/DashboardLayout';
 import WebsitesPage from './pages/WebsitesPage';
 import PasswordsAndKeys from './pages/PasswordsAndKeys';
 import Secrets from './pages/Secrets';
+import { SecretsSession } from './lib/SecretsSession';
 
 // Digital Marketing Pages
 import SocialAccounts from './pages/marketing/SocialAccounts';
@@ -97,7 +98,7 @@ export default function App() {
             path="/app"
             element={
               <ProtectedRoute>
-                <DashboardLayout />
+                <SecretsSession><DashboardLayout /></SecretsSession>
               </ProtectedRoute>
             }
           >
